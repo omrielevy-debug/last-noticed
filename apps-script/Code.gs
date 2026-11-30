@@ -15,12 +15,24 @@ function sheet_() {
   return sh;
 }
 
+// A phone that reaches question 3 sends {ping: 'q3', id}. One row per phone in 'pings'.
+function pings_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sh = ss.getSheetByName('pings');
+  if (!sh) { sh = ss.insertSheet('pings'); sh.appendRow(['time', 'id']); }
+  return sh;
+}
+
 // A phone sends one row of answers: {clock: 0..4, siphon: 0..4, ...}
 function doPost(e) {
   var lock = LockService.getScriptLock();
   lock.waitLock(10000);
   try {
     var data = JSON.parse(e.postData.contents);
+    if (data.ping) {
+      pings_().appendRow([Date.now(), String(data.id || '').slice(0, 40)]);
+      return json_({ ok: true });
+    }
     var row = [Date.now()];
     KEYS.forEach(function (k) {
       var v = Number(data[k]);
@@ -48,7 +60,14 @@ function doGet(e) {
       if (v !== '' && v >= 0 && v <= 4) counts[k][v]++;
     });
   }
-  return json_({ total: total, counts: counts, now: Date.now() });
+  // how many different phones have reached question 3 since then
+  var seen = {}, reached = 0;
+  var pv = pings_().getDataRange().getValues();
+  for (var q = 1; q < pv.length; q++) {
+    if (Number(pv[q][0]) < since || seen[pv[q][1]]) continue;
+    seen[pv[q][1]] = true; reached++;
+  }
+  return json_({ total: total, reached: reached, counts: counts, now: Date.now() });
 }
 
 function json_(obj) {

@@ -102,7 +102,13 @@
   const app = document.getElementById('app');
   const N = ITEMS.length;
   const answers = {};
-  let i = 0, busy = false, twistDone = false;
+  let i = 0, busy = false, twistDone = false, pinged = false;
+  const phoneId = Math.random().toString(36).slice(2, 12);
+  // tells the screen this phone reached question 3; the code there starts to come apart
+  function ping() {
+    if (pinged || !window.API_URL) return; pinged = true;
+    try { fetch(API_URL, { method: 'POST', body: JSON.stringify({ ping: 'q3', id: phoneId }), mode: 'no-cors' }).catch(() => {}); } catch (e) {}
+  }
   const TWIST_AFTER = 7;   // the turned question comes after the 7th object
   const shuffle = a => { a = a.slice(); for (let k = a.length - 1; k > 0; k--) { const j = Math.random() * (k + 1) | 0; [a[k], a[j]] = [a[j], a[k]]; } return a; };
 
@@ -143,6 +149,7 @@
 
   function card(first) {
     const it = ITEMS[i];
+    if (i === 2) ping();
     app.replaceChildren();
     const count = el('b', '', pad(i + 1) + ' / ' + pad(N)); count.dir = 'ltr';
     app.append(meta(null, count, i > 0 ? () => { if (busy) return; i--; card(); } : null));

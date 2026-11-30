@@ -8,7 +8,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Hebrew:wght@400;700&display=swap">
 <style>
-  /* The projector: twelve objects on paper; the one nobody notices assembles itself in the middle. */
+  /* The projector: a code drawn in pencil. When most of the room is past question 3,
+     the graphite comes loose, drifts, and settles into the object nobody notices. */
   :root {
     --paper: #ebe4d6;
     --ink: #2a2520;
@@ -28,65 +29,129 @@
   body.idle { cursor: none; }
   canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
   header {
-    position: fixed; top: 0; left: 0; right: 0; display: flex; justify-content: space-between; align-items: baseline;
-    padding: 2.2vh 3vw 1.4vh; border-bottom: 1px solid var(--rule); margin: 0 3vw; padding-inline: 0;
-    font-size: clamp(14px, 1.5vw, 22px); letter-spacing: 0;
+    position: fixed; top: 0; left: 3vw; right: 3vw; display: flex; justify-content: space-between; align-items: baseline;
+    padding: 2.2vh 0 1.4vh; border-bottom: 1px solid var(--rule); font-size: clamp(14px, 1.5vw, 22px);
   }
   header h1 { font-size: inherit; font-weight: 700; }
   header .count { color: var(--muted); font-variant-numeric: tabular-nums; }
   header .count b { color: var(--ink); }
-  #qr-wrap {
-    position: fixed; display: flex; flex-direction: column; align-items: center; gap: 1.2vh;
-    transition: all 1.2s cubic-bezier(.6,0,.2,1);
-  }
-  #qr { background: var(--paper); padding: 10px; border: 1px solid var(--ink); }
-  #qr img, #qr canvas { display: block; }
-  #qr-wrap p { font-size: clamp(12px, 1.2vw, 18px); letter-spacing: 0; color: var(--ink); text-align: center; }
-  #qr-wrap.big { left: 50%; top: 52%; transform: translate(-50%, -50%) scale(1); }
-  #qr-wrap.small { left: 3vw; top: auto; bottom: 2vh; transform: scale(0.3); transform-origin: left bottom; }
+  #hint { position: fixed; left: 50%; transform: translateX(-50%); font-size: clamp(12px, 1.2vw, 18px); color: var(--muted); transition: opacity 3s; white-space: nowrap; }
+  #hint.gone { opacity: 0; }
   #reveal {
     position: fixed; left: 50%; transform: translateX(-50%); text-align: center; white-space: nowrap;
-    font-size: clamp(18px, 2.4vw, 40px); font-weight: 700; letter-spacing: 0; min-height: 1.2em;
+    font-size: clamp(18px, 2.4vw, 40px); font-weight: 700; min-height: 1.2em;
   }
-  #reveal small { display: block; font-size: 0.5em; font-weight: 400; color: var(--rust); letter-spacing: 0; margin-top: 0.6em; }
-  #status { position: fixed; right: 3vw; bottom: 3vh; font-size: 12px; color: var(--muted); letter-spacing: 0; }
+  #reveal small { display: block; font-size: 0.5em; font-weight: 400; color: var(--rust); margin-top: 0.6em; }
+  #status { position: fixed; right: 3vw; bottom: 3vh; font-size: 12px; color: var(--muted); }
+  #qr-src { display: none; }
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
 <header><h1>מתי בפעם האחרונה שמת לב?</h1><span class="count">ענו: <b id="n">0</b></span></header>
-<div id="qr-wrap" class="big"><div id="qr"></div><p>סרקו כדי לענות</p></div>
+<div id="hint">סרקו כדי לענות</div>
 <div id="reveal" aria-live="polite"></div>
 <div id="status"></div>
+<div id="qr-src"></div>
 <script src="qrcode.min.js"></script>
 <script src="shared.js"></script>
 <script>
 (function () {
   const cv = document.getElementById('c'), ctx = cv.getContext('2d');
-  const nEl = document.getElementById('n'), qrWrap = document.getElementById('qr-wrap');
+  const nEl = document.getElementById('n'), hintEl = document.getElementById('hint');
   const revealEl = document.getElementById('reveal'), statusEl = document.getElementById('status');
   const DEMO = /[?&]demo\b/.test(location.search);
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  try { document.fonts.load('400 16px "IBM Plex Sans Hebrew"', 'א'); } catch (e) {}   // the canvas labels need the font loaded
+  try { document.fonts.load('400 16px "IBM Plex Sans Hebrew"', 'א'); } catch (e) {}
   const store = {
     get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
     set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
   };
 
-  // ---- QR to the form ----
-  const formUrl = new URL('./', location.href).href;
-  try { new QRCode(document.getElementById('qr'), { text: formUrl, width: 260, height: 260, colorDark: '#2a2520', colorLight: '#ebe4d6', correctLevel: QRCode.CorrectLevel.M }); }
-  catch (e) { document.getElementById('qr').textContent = formUrl; }
-
   // ---- state ----
   let since = Number(store.get('ln-since') || 0);
-  let total = 0, counts = {};
-  let EXPECT = Number(store.get('ln-expect9') || 9);   // answers needed to finish the build; + / - to change
-  const QUIET_MS = 60000;                              // ...or a minute with no new answer finishes it anyway
+  let total = 0, reached = 0, counts = {};
+  let EXPECT = Number(store.get('ln-expect9') || 9);   // answers that finish the build; + / - to change
+  const QUIET_MS = 60000;                              // ...or a minute with no new answer
+  const LOOSEN_MS = reduce ? 1000 : 14000;             // how long the code takes to come apart
   let lastTotal = 0, lastChange = performance.now();
-  let revealed = false, leader = null;
+  let looseAt = null;                                  // when the code started coming apart
+  let revealed = false, autoRevealed = false, leader = null;
+  const needed = () => Math.max(1, Math.ceil(EXPECT * 2 / 3));   // "most of the room" at question 3
 
-  function scoreOf(key) {         // 0 = everyone noticed today, 1 = nobody ever noticed
+  // ---- the particles: one grain per cell of the final picture ----
+  const RES = reduce ? 70 : 104, P = RES * RES;
+  const parts = [];
+  for (let k = 0; k < P; k++) parts.push({ x: 0.5, y: 0.5, hx: 0.5, hy: 0.5, tx: 0.5, ty: 0.5, c: '#2a2520', g: '#2a2520', ph: Math.random() * 6.28, r: k / P });
+
+  // ---- the code, drawn in pencil ----
+  const formUrl = new URL('./', location.href).href;
+  const Q = 720;                                      // offscreen size of the pencil drawing
+  const pencil = document.createElement('canvas'); pencil.width = pencil.height = Q;
+  (function drawCode() {
+    let m = null;
+    try {
+      const q = new QRCode(document.getElementById('qr-src'), { text: formUrl, width: 64, height: 64, correctLevel: QRCode.CorrectLevel.M });
+      m = q._oQRCode;
+    } catch (e) {}
+    const px = pencil.getContext('2d');
+    if (!m) { px.fillStyle = '#2a2520'; px.font = '28px sans-serif'; px.textAlign = 'center'; px.fillText(formUrl, Q / 2, Q / 2); return; }
+    const n = m.getModuleCount(), quiet = 3, cell = Q / (n + quiet * 2);
+    const rnd = (a, b) => a + Math.random() * (b - a);
+    px.lineCap = 'round';
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+      if (!m.isDark(r, c)) continue;
+      const x = (c + quiet) * cell, y = (r + quiet) * cell;
+      // a soft graphite bed, then diagonal strokes that run a little past the edge, like a hand filling a square
+      px.fillStyle = 'rgba(52,48,44,' + rnd(0.55, 0.7).toFixed(2) + ')';
+      px.fillRect(x + rnd(-0.6, 0.6), y + rnd(-0.6, 0.6), cell + rnd(-0.4, 0.8), cell + rnd(-0.4, 0.8));
+      const strokes = 6, o = cell * 0.12;
+      for (let s = 0; s < strokes; s++) {
+        const a0 = (s + 0.5) / strokes * 2 * cell;
+        px.strokeStyle = 'rgba(36,33,30,' + rnd(0.45, 0.85).toFixed(2) + ')';
+        px.lineWidth = cell * rnd(0.14, 0.24);
+        px.beginPath();
+        px.moveTo(x + Math.max(0, a0 - cell) - o * Math.random(), y + Math.min(cell, a0) + o * Math.random());
+        px.lineTo(x + Math.min(cell, a0) + o * Math.random(), y + Math.max(0, a0 - cell) - o * Math.random());
+        px.stroke();
+      }
+    }
+    // the grains are taken from the drawing itself
+    const d = px.getImageData(0, 0, Q, Q).data, dark = [];
+    for (let k = 0; k < Q * Q; k += 2) if (d[k * 4 + 3] > 120) dark.push(k);
+    for (let k = 0; k < P; k++) {
+      const idx = dark[(Math.random() * dark.length) | 0];
+      const p = parts[k];
+      p.hx = p.x = (idx % Q) / Q; p.hy = p.y = ((idx / Q) | 0) / Q;
+      const v = 34 + (Math.random() * 40) | 0;
+      p.g = 'rgb(' + (v + 6) + ',' + (v + 2) + ',' + v + ')';
+    }
+  })();
+  // grains come loose in random order; the same order decides who lands first
+  for (let k = P - 1; k > 0; k--) { const j = Math.random() * (k + 1) | 0; const t = parts[k].r; parts[k].r = parts[j].r; parts[j].r = t; }
+  const byOrder = parts.slice().sort((a, b) => a.r - b.r);
+
+  // ---- the objects' pictures, as target cells ----
+  const samples = {};
+  ITEMS.forEach(it => {
+    const im = new Image();
+    im.onload = () => {
+      const oc = document.createElement('canvas'); oc.width = oc.height = RES;
+      const ox = oc.getContext('2d'); ox.drawImage(im, 0, 0, RES, RES);
+      const d = ox.getImageData(0, 0, RES, RES).data, pts = [];
+      for (let k = 0; k < P; k++) pts.push({ x: (k % RES) / RES, y: ((k / RES) | 0) / RES, c: 'rgb(' + d[k * 4] + ',' + d[k * 4 + 1] + ',' + d[k * 4 + 2] + ')' });
+      for (let k = P - 1; k > 0; k--) { const j = Math.random() * (k + 1) | 0; const t = pts[k]; pts[k] = pts[j]; pts[j] = t; }
+      samples[it.key] = pts;
+      if (it.key === leader) setLeader(leader);
+    };
+    im.src = 'img/' + it.key + '.jpg';
+  });
+  function setLeader(key) {
+    leader = key;
+    const s = samples[key]; if (!s) return;
+    for (let k = 0; k < P; k++) { const p = byOrder[k]; p.tx = s[k].x; p.ty = s[k].y; p.c = s[k].c; }
+  }
+  function scoreOf(key) {
     const c = counts[key]; if (!c) return null;
     const n = c.reduce((a, b) => a + b, 0); if (!n) return null;
     return c.reduce((a, v, i) => a + v * i, 0) / n / 4;
@@ -96,59 +161,18 @@
     return n ? Math.round((c[3] + c[4]) / n * 100) : 0;
   }
 
-  // ---- images and their dot samples ----
-  const RES = reduce ? 70 : 104, P = RES * RES;   // one dot per cell, so the finished image is complete
-  const imgs = {}, samples = {};
-  let loaded = 0;
-  ITEMS.forEach(it => {
-    const im = new Image();
-    im.onload = () => {
-      imgs[it.key] = im;
-      const oc = document.createElement('canvas'); oc.width = oc.height = RES;
-      const ox = oc.getContext('2d'); ox.drawImage(im, 0, 0, RES, RES);
-      const d = ox.getImageData(0, 0, RES, RES).data;
-      const pts = [];
-      for (let k = 0; k < P; k++) {
-        const x = k % RES, y = (k / RES) | 0, o = k * 4;
-        pts.push({ x: x / RES, y: y / RES, c: 'rgb(' + d[o] + ',' + d[o + 1] + ',' + d[o + 2] + ')' });
-      }
-      for (let k = P - 1; k > 0; k--) { const j = Math.random() * (k + 1) | 0; const t = pts[k]; pts[k] = pts[j]; pts[j] = t; }
-      samples[it.key] = pts;
-      if (++loaded === ITEMS.length) setLeader(leader);
-    };
-    im.src = 'img/' + it.key + '.jpg';
-  });
-
-  // ---- particles ----
-  const parts = [];
-  for (let k = 0; k < P; k++) parts.push({ x: Math.random(), y: Math.random(), tx: 0.5, ty: 0.5, c: '#2a2520', ph: Math.random() * 6.28, r: Math.random() });
-  parts.sort((a, b) => a.r - b.r);
-  function setLeader(key) {
-    leader = key;
-    if (!key || !samples[key]) return;
-    const s = samples[key];
-    for (let k = 0; k < P; k++) { parts[k].tx = s[k].x; parts[k].ty = s[k].y; parts[k].c = s[k].c; }
-  }
-
   // ---- layout ----
-  let W = 0, H = 0, dpr = 1, L = {};
+  let W = 0, H = 0, dpr = 1, B = {};
   function layout() {
     dpr = Math.min(devicePixelRatio || 1, 2);
     W = innerWidth; H = innerHeight;
     cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const top = H * 0.12, bottom = H * 0.9;
-    const S = Math.min(bottom - top - H * 0.08, W * 0.34);
-    const cx = W / 2, cy = top + (bottom - top) / 2 - H * 0.02;
-    L.build = { x: cx - S / 2, y: cy - S / 2, s: S };
-    revealEl.style.top = (cy + S / 2 + H * 0.025) + 'px';
-    const t = Math.min(S * 0.4, (W / 2 - S / 2 - W * 0.06) / 2.25, (bottom - top) / 4.2);
-    const gap = t * 0.25, colW = 2 * t + gap, rowH = t + gap * 1.4;
-    const gridH = 3 * rowH - gap * 0.4, gy = cy - gridH / 2;
-    L.thumbs = ITEMS.map((it, k) => {
-      const side = k < 6 ? 1 : -1, j = k % 6, col = j % 2, row = (j / 2) | 0;
-      const edge = side > 0 ? W - W * 0.03 - colW : W * 0.03;
-      return { x: edge + col * (t + gap), y: gy + row * rowH, s: t };
-    });
+    const top = H * 0.11, bottom = H * 0.86;
+    const S = Math.min(bottom - top - H * 0.04, W * 0.6);
+    const cx = W / 2, cy = top + (bottom - top) / 2;
+    B = { x: cx - S / 2, y: cy - S / 2, s: S };
+    revealEl.style.top = (cy + S / 2 + H * 0.02) + 'px';
+    hintEl.style.top = (cy + S / 2 + H * 0.015) + 'px';
   }
   addEventListener('resize', layout); layout();
 
@@ -159,40 +183,45 @@
     try {
       const r = await fetch(API_URL + (API_URL.includes('?') ? '&' : '?') + 'since=' + since, { cache: 'no-store' });
       const j = await r.json();
-      total = j.total; counts = j.counts; statusEl.textContent = '';
+      total = j.total || 0; reached = j.reached || 0; counts = j.counts || {}; statusEl.textContent = '';
       update();
     } catch (e) { statusEl.textContent = 'אין חיבור לתשובות כרגע'; }
   }
   setInterval(poll, 2500); poll();
 
-  // demo: ?demo simulates answers, the hidden objects lean toward "never"
+  // demo: ?demo walks a class of nine through it
   if (DEMO) {
     const hidden = new Set(['siphon', 'fridge', 'crossing', 'breaker', 'remote', 'signs']);
     ITEMS.forEach(it => counts[it.key] = [0, 0, 0, 0, 0]);
+    let tick = 0;
     setInterval(() => {
-      if (total >= 40) return;
-      total++;
-      ITEMS.forEach(it => {
-        const bias = hidden.has(it.key) ? 2.6 : 0.6;
-        const v = Math.max(0, Math.min(4, Math.round(bias + (Math.random() - 0.4) * 2.4 + (it.key === 'fridge' ? 0.8 : 0))));
-        counts[it.key][v]++;
-      });
+      tick++;
+      if (tick > 2 && reached < 9) reached++;
+      if (tick > 9 && total < 9) {
+        total++;
+        ITEMS.forEach(it => {
+          const bias = hidden.has(it.key) ? 2.6 : 0.6;
+          const v = Math.max(0, Math.min(4, Math.round(bias + (Math.random() - 0.4) * 2.4 + (it.key === 'fridge' ? 0.8 : 0))));
+          counts[it.key][v]++;
+        });
+      }
       update();
-    }, 1400);
+    }, 1600);
     statusEl.textContent = 'הדגמה';
   }
 
   function update() {
     if (total !== lastTotal) { lastTotal = total; lastChange = performance.now(); }
     nEl.textContent = total;
-    qrWrap.className = total > 0 ? 'small' : 'big';
+    // the code comes apart once most of the room is past question 3 (or someone already finished)
+    if (looseAt == null && (reached >= needed() || total > 0)) { looseAt = performance.now(); hintEl.classList.add('gone'); }
     let best = null, bs = -1;
     ITEMS.forEach(it => { const s = scoreOf(it.key); if (s != null && s > bs) { bs = s; best = it.key; } });
     if (best !== leader) setLeader(best);
     if (revealed) writeReveal();
   }
 
-  // ---- reveal (Space) ----
+  // ---- reveal: types itself when the object is whole; Space forces it ----
   let typeT = null;
   function writeReveal() {
     if (!leader) return;
@@ -205,8 +234,7 @@
   function typeReveal() {
     if (!leader) return;
     const it = ITEMS.find(x => x.key === leader);
-    clearInterval(typeT); let k = 0;
-    revealEl.textContent = '';
+    clearInterval(typeT); let k = 0; revealEl.textContent = '';
     typeT = setInterval(() => {
       k++; revealEl.textContent = it.name.slice(0, k);
       if (k >= it.name.length) { clearInterval(typeT); writeReveal(); }
@@ -217,12 +245,15 @@
     if (e.code === 'Space' || e.key === ' ') {
       e.preventDefault();
       revealed = !revealed;
-      if (revealed) typeReveal(); else { clearInterval(typeT); revealEl.textContent = ''; }
-    } else if (e.key === 'r' || e.key === 'R') {          // a new round: count only answers from now
+      if (revealed) { if (looseAt == null) looseAt = performance.now() - LOOSEN_MS; typeReveal(); }
+      else { clearInterval(typeT); revealEl.textContent = ''; }
+    } else if (e.key === 'r' || e.key === 'R') {          // a new round: the code draws itself back
       since = Date.now(); store.set('ln-since', String(since));
-      total = 0; counts = {}; leader = null; revealed = false; revealEl.textContent = '';
+      total = 0; reached = 0; counts = {}; leader = null; revealed = false; autoRevealed = false;
+      revealEl.textContent = ''; nEl.textContent = '0'; looseAt = null; hintEl.classList.remove('gone');
       lastTotal = 0; lastChange = performance.now();
-      nEl.textContent = '0'; qrWrap.className = 'big'; poll();
+      if (DEMO) ITEMS.forEach(it => counts[it.key] = [0, 0, 0, 0, 0]);
+      poll();
     } else if (e.key === '+' || e.key === '=') { EXPECT = Math.min(200, EXPECT + 1); store.set('ln-expect9', String(EXPECT)); }
     else if (e.key === '-') { EXPECT = Math.max(1, EXPECT - 1); store.set('ln-expect9', String(EXPECT)); }
     else if (e.key === 'f' || e.key === 'F') toggleFull();
@@ -237,47 +268,44 @@
   addEventListener('mousemove', () => { document.body.classList.remove('idle'); clearTimeout(idleT); idleT = setTimeout(() => document.body.classList.add('idle'), 2000); });
 
   // ---- draw ----
-  const ops = {};
-  ITEMS.forEach(it => ops[it.key] = 0.55);
-  let t0 = performance.now();
+  const t0 = performance.now();
   function frame(now) {
     const t = (now - t0) / 1000;
     ctx.clearRect(0, 0, W, H);
+    const loose = looseAt == null ? 0 : Math.min(1, (now - looseAt) / LOOSEN_MS);   // share of grains already loose
 
-    // thumbnails: the more people noticed it, the more it fades
-    ctx.font = '400 ' + Math.max(11, Math.round(L.thumbs[0].s * 0.085)) + 'px "IBM Plex Sans Hebrew", Arial, sans-serif';
-    ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.direction = 'rtl';
-    ITEMS.forEach((it, k) => {
-      const s = scoreOf(it.key), target = s == null ? 0.55 : 0.08 + 0.82 * s;
-      ops[it.key] += (target - ops[it.key]) * 0.04;
-      const b = L.thumbs[k], im = imgs[it.key];
-      ctx.globalAlpha = ops[it.key];
-      if (im) ctx.drawImage(im, b.x, b.y, b.s, b.s);
-      ctx.strokeStyle = '#2a2520'; ctx.lineWidth = 1; ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.s - 1, b.s - 1);
-      ctx.fillStyle = '#2a2520'; ctx.fillText(it.name, b.x + b.s / 2, b.y + b.s + b.s * 0.05);
-      if (it.key === leader && total > 0) {
-        ctx.globalAlpha = 0.9; ctx.strokeStyle = '#8c4a2b'; ctx.lineWidth = 2;
-        ctx.strokeRect(b.x - 4, b.y - 4, b.s + 8, b.s + 8);
+    // the pencil drawing itself, fading as its grains leave
+    if (loose < 1) { ctx.globalAlpha = 1 - loose; ctx.drawImage(pencil, B.x, B.y, B.s, B.s); }
+
+    // how much of the object has landed
+    const quiet = total > 0 && now - lastChange > QUIET_MS;
+    const prog = !leader || !samples[leader] ? 0 : (revealed || quiet ? 1 : Math.min(1, total / EXPECT));
+    const landed = Math.min(Math.floor(prog * P), Math.floor(loose * P));
+    const grain = Math.max(1.6, B.s / 320), dot = B.s / RES * 0.8;
+
+    for (let k = 0; k < P; k++) {
+      const p = byOrder[k];
+      let gx, gy, sp;
+      if (k < landed) { gx = p.tx; gy = p.ty; sp = 0.05; }
+      else if (k < loose * P) {                          // loose: drifting through the room
+        gx = 0.5 + Math.sin(t * 0.13 + p.ph) * 0.75 * (0.4 + p.r) + Math.sin(t * 0.7 + p.ph * 3) * 0.02;
+        gy = 0.5 + Math.cos(t * 0.11 + p.ph * 1.3) * 0.6 * (0.4 + p.r) + Math.cos(t * 0.6 + p.ph * 2) * 0.02;
+        sp = 0.012;
+      } else { gx = p.hx; gy = p.hy; sp = 0.08; }        // still part of the drawing
+      p.x += (gx - p.x) * sp; p.y += (gy - p.y) * sp;
+      const settled = k < landed && Math.abs(p.x - p.tx) + Math.abs(p.y - p.ty) < 0.015;
+      if (settled) { ctx.globalAlpha = 1; ctx.fillStyle = p.c; ctx.fillRect(B.x + p.x * B.s, B.y + p.y * B.s, dot, dot); }
+      else {
+        ctx.globalAlpha = k < loose * P ? 0.7 : 0.5 * (1 - loose) + 0.2;
+        ctx.fillStyle = p.g; ctx.fillRect(B.x + p.x * B.s, B.y + p.y * B.s, grain, grain);
       }
-    });
+    }
     ctx.globalAlpha = 1;
 
-    // the build: as answers arrive, more dots land on the leading object
-    if (total > 0 && leader) {
-      const B = L.build, quiet = now - lastChange > QUIET_MS;
-      const prog = revealed || quiet ? 1 : Math.min(1, total / EXPECT);
-      const landed = Math.floor(prog * P), dot = B.s / RES * 0.8;
-      for (let k = 0; k < P; k++) {
-        const p = parts[k];
-        let gx, gy, a;
-        if (k < landed) { gx = p.tx; gy = p.ty; a = 1; }
-        else { gx = 0.5 + Math.sin(t * 0.13 + p.ph) * 0.62 * (0.4 + p.r); gy = 0.5 + Math.cos(t * 0.11 + p.ph * 1.3) * 0.55 * (0.4 + p.r); a = 0.16; }
-        p.x += (gx - p.x) * (k < landed ? 0.05 : 0.012);
-        p.y += (gy - p.y) * (k < landed ? 0.05 : 0.012);
-        ctx.globalAlpha = a; ctx.fillStyle = k < landed ? p.c : '#2a2520';
-        ctx.fillRect(B.x + p.x * B.s, B.y + p.y * B.s, dot, dot);
-      }
-      ctx.globalAlpha = 1;
+    // when it is whole, its name types itself
+    if (prog >= 1 && landed >= P && !revealed && !autoRevealed && leader) {
+      const last = byOrder[P - 1];
+      if (Math.abs(last.x - last.tx) + Math.abs(last.y - last.ty) < 0.01) { autoRevealed = true; revealed = true; typeReveal(); }
     }
     requestAnimationFrame(frame);
   }
