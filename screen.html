@@ -81,7 +81,9 @@
   // ---- state ----
   let since = Number(store.get('ln-since') || 0);
   let total = 0, counts = {};
-  let EXPECT = Number(store.get('ln-expect') || 15);   // answers needed to finish the build; + / - to change
+  let EXPECT = Number(store.get('ln-expect9') || 9);   // answers needed to finish the build; + / - to change
+  const QUIET_MS = 60000;                              // ...or a minute with no new answer finishes it anyway
+  let lastTotal = 0, lastChange = performance.now();
   let revealed = false, leader = null;
 
   function scoreOf(key) {         // 0 = everyone noticed today, 1 = nobody ever noticed
@@ -181,6 +183,7 @@
   }
 
   function update() {
+    if (total !== lastTotal) { lastTotal = total; lastChange = performance.now(); }
     nEl.textContent = total;
     qrWrap.className = total > 0 ? 'small' : 'big';
     let best = null, bs = -1;
@@ -218,9 +221,10 @@
     } else if (e.key === 'r' || e.key === 'R') {          // a new round: count only answers from now
       since = Date.now(); store.set('ln-since', String(since));
       total = 0; counts = {}; leader = null; revealed = false; revealEl.textContent = '';
+      lastTotal = 0; lastChange = performance.now();
       nEl.textContent = '0'; qrWrap.className = 'big'; poll();
-    } else if (e.key === '+' || e.key === '=') { EXPECT = Math.min(200, EXPECT + 1); store.set('ln-expect', String(EXPECT)); }
-    else if (e.key === '-') { EXPECT = Math.max(1, EXPECT - 1); store.set('ln-expect', String(EXPECT)); }
+    } else if (e.key === '+' || e.key === '=') { EXPECT = Math.min(200, EXPECT + 1); store.set('ln-expect9', String(EXPECT)); }
+    else if (e.key === '-') { EXPECT = Math.max(1, EXPECT - 1); store.set('ln-expect9', String(EXPECT)); }
     else if (e.key === 'f' || e.key === 'F') toggleFull();
   });
   addEventListener('dblclick', toggleFull);
@@ -260,7 +264,8 @@
 
     // the build: as answers arrive, more dots land on the leading object
     if (total > 0 && leader) {
-      const B = L.build, prog = revealed ? 1 : Math.min(1, total / EXPECT);
+      const B = L.build, quiet = now - lastChange > QUIET_MS;
+      const prog = revealed || quiet ? 1 : Math.min(1, total / EXPECT);
       const landed = Math.floor(prog * P), dot = B.s / RES * 0.8;
       for (let k = 0; k < P; k++) {
         const p = parts[k];

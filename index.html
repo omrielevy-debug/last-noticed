@@ -82,6 +82,8 @@
   .ans span:last-child { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
   .ans.picked { background: var(--ink); color: var(--paper); }
   .ans.picked span:last-child { color: var(--paper); }
+  .twist-head { font-size: clamp(24px, 7vw, 30px); font-weight: 700; line-height: 1.2; text-wrap: balance; }
+  .twist-head em { font-style: normal; color: var(--rust); display: block; }
   .card.leaving { animation: out 0.22s ease-in forwards; }
   .card.entering { animation: in 0.26s ease-out; }
   @keyframes out { to { opacity: 0; transform: translateX(-18px); } }
@@ -100,7 +102,9 @@
   const app = document.getElementById('app');
   const N = ITEMS.length;
   const answers = {};
-  let i = 0, busy = false;
+  let i = 0, busy = false, twistDone = false;
+  const TWIST_AFTER = 7;   // the turned question comes after the 7th object
+  const shuffle = a => { a = a.slice(); for (let k = a.length - 1; k > 0; k--) { const j = Math.random() * (k + 1) | 0; [a[k], a[j]] = [a[j], a[k]]; } return a; };
 
   const pad = n => String(n).padStart(2, '0');
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -132,7 +136,7 @@
       el('p', 'lede', '12 חפצים מהיומיום. לכל אחד, תשובה אחת. בלי לחשוב יותר מדי.'),
     );
     const go = el('button', 'go', 'להתחיל ←'); go.type = 'button';
-    go.onclick = () => { i = 0; card(true); };
+    go.onclick = () => { i = 0; twistDone = false; card(true); };
     s.append(go, el('p', 'note', 'אנונימי. לא נשמר שום פרט מזהה.'));
     app.append(s);
   }
@@ -150,9 +154,9 @@
     const stamp = el('div', 'stamp', 'נרשם');
     pic.append(img, stamp);
     const ans = el('div', 'answers');
-    ANSWERS.forEach((a, code) => {
+    shuffle(ANSWERS.map((a, code) => code)).forEach((code, pos) => {   // a new order every card, so nobody answers on autopilot
       const b = el('button', 'ans'); b.type = 'button';
-      b.append(el('span', '', a), el('span', '', pad(code + 1)));
+      b.append(el('span', '', ANSWERS[code]), el('span', '', pad(pos + 1)));
       if (answers[it.key] === code) b.classList.add('picked');
       b.onclick = () => choose(code, b, stamp, c);
       ans.append(b);
@@ -174,9 +178,41 @@
       c.classList.add('leaving');
       setTimeout(() => {
         busy = false;
+        if (i === TWIST_AFTER - 1 && !twistDone) { twistDone = true; if (twist()) return; }
         if (i < N - 1) { i++; card(); } else send();
       }, 220);
     }, 520);
+  }
+
+  // "You didn't notice these. Which of them noticed you?" Only the objects this person
+  // marked 'only when it broke' or "don't remember" among the first seven; up to five.
+  function twist() {
+    const pool = ITEMS.slice(0, TWIST_AFTER).filter(it => answers[it.key] === 3 || answers[it.key] === 4);
+    if (!pool.length) return false;
+    const opts = shuffle(pool).slice(0, 5);
+    app.replaceChildren();
+    app.append(meta(null, el('b', '', '?'), null));
+    const c = el('section', 'card entering');
+    const dots = el('div', 'dots');
+    for (let d = 0; d < N; d++) { const x = el('i'); if (d < TWIST_AFTER) x.className = 'on'; dots.append(x); }
+    const head = el('div', 'twist-head', 'לא שמת לב לאלה.');
+    head.append(el('em', '', 'מי מהם שם לב אליך?'));
+    const ans = el('div', 'answers');
+    opts.forEach((it, pos) => {
+      const b = el('button', 'ans'); b.type = 'button';
+      b.append(el('span', '', it.name), el('span', '', pad(pos + 1)));
+      b.onclick = () => {
+        if (busy) return; busy = true;
+        b.classList.add('picked');
+        if (navigator.vibrate) { try { navigator.vibrate(12); } catch (e) {} }
+        setTimeout(() => { c.classList.add('leaving'); setTimeout(() => { busy = false; i = TWIST_AFTER; card(); }, 220); }, 520);
+      };
+      ans.append(b);
+    });
+    c.append(dots, head, ans);
+    app.append(c);
+    window.scrollTo(0, 0);
+    return true;
   }
 
   async function send() {
