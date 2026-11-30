@@ -70,12 +70,15 @@
 
   // ---- state ----
   let since = Number(store.get('ln-since') || 0);
+  if (!since) { since = Date.now(); store.set('ln-since', String(since)); }   // a fresh screen counts from now
   let total = 0, reached = 0, counts = {};
   let EXPECT = Number(store.get('ln-expect9') || 9);   // answers that finish the build; + / - to change
   const QUIET_MS = 60000;                              // ...or a minute with no new answer
   const LOOSEN_MS = reduce ? 1000 : 14000;             // how long the code takes to come apart
   let lastTotal = 0, lastChange = performance.now();
   let looseAt = null;                                  // when the code started coming apart
+  let finalAt = null;                                  // when the decoy broke and the real object began to land
+  let decoy = null;                                    // the object the grey grains pretend to be
   let revealed = false, autoRevealed = false, leader = null;
   const needed = () => Math.max(1, Math.ceil(EXPECT * 2 / 3));   // "most of the room" at question 3
 
@@ -132,7 +135,35 @@
   const byOrder = parts.slice().sort((a, b) => a.r - b.r);
 
   // ---- the objects' pictures, as target cells ----
-  const samples = {};
+  const samples = {}, ghosts = {};
+  // where the grey grains sit to suggest an object: dense where it differs from its background or has an edge
+  function ghostOf(d) {
+    const lum = k => d[k * 4] * 0.3 + d[k * 4 + 1] * 0.59 + d[k * 4 + 2] * 0.11;
+    let bg = 0, nb = 0;
+    for (let y = 0; y < RES; y++) for (let x = 0; x < RES; x++) if (x < 6 || y < 6 || x >= RES - 6) { bg += lum(y * RES + x); nb++; }
+    bg /= nb;
+    const w = new Float32Array(P), cum = new Float32Array(P); let sum = 0;
+    for (let y = 1; y < RES - 1; y++) for (let x = 1; x < RES - 1; x++) {
+      const k = y * RES + x, L = lum(k);
+      const g = Math.abs(lum(k + 1) - lum(k - 1)) + Math.abs(lum(k + RES) - lum(k - RES));
+      const v = Math.pow(Math.abs(L - bg) / 255, 1.4) * 3 + Math.pow(g / 255, 1.2) * 4;
+      w[k] = v * v;   // squared, so the grains crowd onto the strongest features
+    }
+    for (let k = 0; k < P; k++) { sum += w[k]; cum[k] = sum; }
+    const pts = [];
+    for (let k = 0; k < P; k++) {
+      const r = Math.random() * sum; let lo = 0, hi = P - 1;
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (cum[mid] < r) lo = mid + 1; else hi = mid; }
+      const j = lo;
+      pts.push({ x: (j % RES + Math.random()) / RES, y: (((j / RES) | 0) + Math.random()) / RES });
+    }
+    return pts;
+  }
+  function setDecoy(key) {
+    decoy = key;
+    const g = ghosts[key]; if (!g) return;
+    for (let k = 0; k < P; k++) { const p = byOrder[k]; p.dx = g[k].x; p.dy = g[k].y; }
+  }
   ITEMS.forEach(it => {
     const im = new Image();
     im.onload = () => {
@@ -142,7 +173,9 @@
       for (let k = 0; k < P; k++) pts.push({ x: (k % RES) / RES, y: ((k / RES) | 0) / RES, c: 'rgb(' + d[k * 4] + ',' + d[k * 4 + 1] + ',' + d[k * 4 + 2] + ')' });
       for (let k = P - 1; k > 0; k--) { const j = Math.random() * (k + 1) | 0; const t = pts[k]; pts[k] = pts[j]; pts[j] = t; }
       samples[it.key] = pts;
+      ghosts[it.key] = ghostOf(d);
       if (it.key === leader) setLeader(leader);
+      if (it.key === decoy) setDecoy(decoy);
     };
     im.src = 'img/' + it.key + '.jpg';
   });
@@ -213,13 +246,28 @@
   function update() {
     if (total !== lastTotal) { lastTotal = total; lastChange = performance.now(); }
     nEl.textContent = total;
-    // the code comes apart once most of the room is past question 3 (or someone already finished)
-    if (looseAt == null && (reached >= needed() || total > 0)) { looseAt = performance.now(); hintEl.classList.add('gone'); }
-    let best = null, bs = -1;
-    ITEMS.forEach(it => { const s = scoreOf(it.key); if (s != null && s > bs) { bs = s; best = it.key; } });
+    const now = performance.now();
+    const quiet = total > 0 && now - lastChange > QUIET_MS;
+    // the code comes apart once most of the room is past question 3 or done, or after a quiet minute
+    if (looseAt == null && (reached >= needed() || total >= needed() || quiet)) loosen(now);
+    // the real object: least noticed. The decoy: the one everybody did notice.
+    let best = null, bs = -1, low = null, ls = 2;
+    ITEMS.forEach(it => {
+      const s = scoreOf(it.key); if (s == null) return;
+      if (s > bs) { bs = s; best = it.key; }
+    });
+    ITEMS.forEach(it => {
+      const s = scoreOf(it.key); if (s == null || it.key === best) return;
+      if (s < ls) { ls = s; low = it.key; }
+    });
     if (best !== leader) setLeader(best);
+    if (low !== decoy && finalAt == null) setDecoy(low);
+    // the decoy breaks when enough have answered, or the room has gone quiet
+    if (finalAt == null && looseAt != null && leader && (total >= EXPECT || quiet)) finalAt = Math.max(now, looseAt + LOOSEN_MS * 0.6);
     if (revealed) writeReveal();
   }
+
+  function loosen(now) { looseAt = now; hintEl.classList.add('gone'); }
 
   // ---- reveal: types itself when the object is whole; Space forces it ----
   let typeT = null;
@@ -245,12 +293,17 @@
     if (e.code === 'Space' || e.key === ' ') {
       e.preventDefault();
       revealed = !revealed;
-      if (revealed) { if (looseAt == null) looseAt = performance.now() - LOOSEN_MS; typeReveal(); }
+      if (revealed) {
+        const now = performance.now();
+        if (looseAt == null) loosen(now - LOOSEN_MS);
+        if (finalAt == null) finalAt = now;
+        typeReveal();
+      }
       else { clearInterval(typeT); revealEl.textContent = ''; }
     } else if (e.key === 'r' || e.key === 'R') {          // a new round: the code draws itself back
       since = Date.now(); store.set('ln-since', String(since));
       total = 0; reached = 0; counts = {}; leader = null; revealed = false; autoRevealed = false;
-      revealEl.textContent = ''; nEl.textContent = '0'; looseAt = null; hintEl.classList.remove('gone');
+      revealEl.textContent = ''; nEl.textContent = '0'; looseAt = null; finalAt = null; decoy = null; hintEl.classList.remove('gone');
       lastTotal = 0; lastChange = performance.now();
       if (DEMO) ITEMS.forEach(it => counts[it.key] = [0, 0, 0, 0, 0]);
       poll();
@@ -277,36 +330,44 @@
     // the pencil drawing itself, fading as its grains leave
     if (loose < 1) { ctx.globalAlpha = 1 - loose; ctx.drawImage(pencil, B.x, B.y, B.s, B.s); }
 
-    // how much of the object has landed
-    const quiet = total > 0 && now - lastChange > QUIET_MS;
-    const prog = !leader || !samples[leader] ? 0 : (revealed || quiet ? 1 : Math.min(1, total / EXPECT));
-    const landed = Math.min(Math.floor(prog * P), Math.floor(loose * P));
+    // before the break: loose grains gather into the decoy, clearer with every answer.
+    // after it: they burst, then land on the real object in a stream, taking its colours.
+    const BURST = 1100, STREAM = 3200;
+    const since0 = finalAt == null ? -1 : now - finalAt;
+    const held = finalAt == null && decoy && ghosts[decoy] ? Math.floor(Math.min(1, total / EXPECT) * P) : 0;
+    const looseN = loose * P;
     const grain = Math.max(1.6, B.s / 320), dot = B.s / RES * 0.8;
+    let allIn = finalAt != null && leader && samples[leader];
 
     for (let k = 0; k < P; k++) {
       const p = byOrder[k];
-      let gx, gy, sp;
-      if (k < landed) { gx = p.tx; gy = p.ty; sp = 0.05; }
-      else if (k < loose * P) {                          // loose: drifting through the room
+      let gx, gy, sp, landing = false;
+      if (k >= looseN) { gx = p.hx; gy = p.hy; sp = 0.08; }                       // still part of the drawing
+      else if (since0 >= 0 && samples[leader]) {
+        if (since0 < BURST + p.r * STREAM) {                                       // thrown outward
+          const ax = p.x - 0.5, ay = p.y - 0.5, len = Math.hypot(ax, ay) || 1;
+          gx = p.x + ax / len * 0.06 + Math.sin(p.ph) * 0.02; gy = p.y + ay / len * 0.06 + Math.cos(p.ph) * 0.02; sp = 0.06;
+        } else { gx = p.tx; gy = p.ty; sp = 0.07; landing = true; }
+      } else if (k < held && p.dx != null) {                                       // pretending to be the decoy
+        gx = p.dx + Math.sin(t * 0.9 + p.ph * 5) * 0.006; gy = p.dy + Math.cos(t * 0.8 + p.ph * 4) * 0.006; sp = 0.03;
+      } else {                                                                     // drifting through the room
         gx = 0.5 + Math.sin(t * 0.13 + p.ph) * 0.75 * (0.4 + p.r) + Math.sin(t * 0.7 + p.ph * 3) * 0.02;
         gy = 0.5 + Math.cos(t * 0.11 + p.ph * 1.3) * 0.6 * (0.4 + p.r) + Math.cos(t * 0.6 + p.ph * 2) * 0.02;
         sp = 0.012;
-      } else { gx = p.hx; gy = p.hy; sp = 0.08; }        // still part of the drawing
+      }
       p.x += (gx - p.x) * sp; p.y += (gy - p.y) * sp;
-      const settled = k < landed && Math.abs(p.x - p.tx) + Math.abs(p.y - p.ty) < 0.015;
+      const settled = landing && Math.abs(p.x - p.tx) + Math.abs(p.y - p.ty) < 0.015;
+      if (!settled) allIn = false;
       if (settled) { ctx.globalAlpha = 1; ctx.fillStyle = p.c; ctx.fillRect(B.x + p.x * B.s, B.y + p.y * B.s, dot, dot); }
       else {
-        ctx.globalAlpha = k < loose * P ? 0.7 : 0.5 * (1 - loose) + 0.2;
+        ctx.globalAlpha = k < looseN ? (k < held ? 0.85 : 0.7) : 0.5 * (1 - loose) + 0.2;
         ctx.fillStyle = p.g; ctx.fillRect(B.x + p.x * B.s, B.y + p.y * B.s, grain, grain);
       }
     }
     ctx.globalAlpha = 1;
 
     // when it is whole, its name types itself
-    if (prog >= 1 && landed >= P && !revealed && !autoRevealed && leader) {
-      const last = byOrder[P - 1];
-      if (Math.abs(last.x - last.tx) + Math.abs(last.y - last.ty) < 0.01) { autoRevealed = true; revealed = true; typeReveal(); }
-    }
+    if (allIn && !revealed && !autoRevealed) { autoRevealed = true; revealed = true; typeReveal(); }
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
