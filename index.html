@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>מתי בפעם האחרונה שמת לב</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cousine:wght@400;700&display=swap">
+<style>
+  /* An underground leaflet: typewriter on paper, one object per sheet, a rubber stamp for each answer. */
+  :root {
+    --paper: #ebe4d6;
+    --paper-2: #e3dbcb;
+    --ink: #2a2520;
+    --muted: #7a6f62;
+    --rule: rgba(42, 37, 32, 0.28);
+    --rust: #8c4a2b;
+    --type: "Cousine", "Courier New", ui-monospace, monospace;
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--type);
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body::after { /* paper grain */
+    content: ""; position: fixed; inset: 0; pointer-events: none; opacity: 0.35; mix-blend-mode: multiply;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .16 0 0 0 0 .14 0 0 0 0 .12 0 0 0 .55 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  }
+  main {
+    min-height: 100%;
+    max-width: 480px; margin: 0 auto;
+    padding-block: calc(20px + env(safe-area-inset-top, 0px)) calc(24px + env(safe-area-inset-bottom, 0px));
+    padding-left: max(20px, env(safe-area-inset-left, 0px));
+    padding-right: max(20px, env(safe-area-inset-right, 0px));
+    display: flex; flex-direction: column;
+  }
+  .meta { display: flex; justify-content: space-between; align-items: center; font-size: 12px; letter-spacing: 0.08em; color: var(--muted);
+          border-bottom: 1px solid var(--rule); padding-bottom: 10px; }
+  .meta b { color: var(--ink); font-weight: 700; font-variant-numeric: tabular-nums; }
+  .back { background: none; border: 0; font: inherit; color: var(--muted); cursor: pointer; padding: 4px 0; letter-spacing: 0.06em; }
+  .back[hidden] { display: none; }
+  .back:focus-visible, .ans:focus-visible, .go:focus-visible { outline: 2px solid var(--rust); outline-offset: 3px; }
+
+  /* intro and end */
+  .sheet { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 22px; padding-block: 24px; }
+  h1 { font-size: clamp(28px, 8.4vw, 38px); line-height: 1.12; font-weight: 700; letter-spacing: -0.01em; text-wrap: balance; }
+  .lede { font-size: 15px; line-height: 1.7; color: var(--ink); max-width: 30ch; }
+  .note { font-size: 12px; line-height: 1.6; color: var(--muted); letter-spacing: 0.04em; }
+  .go { align-self: flex-start; font: inherit; font-size: 16px; font-weight: 700; letter-spacing: 0.08em;
+        background: var(--ink); color: var(--paper); border: 0; padding: 14px 22px; cursor: pointer; }
+  .go:active { transform: translateY(1px); }
+
+  /* one object */
+  .card { flex: 1; display: flex; flex-direction: column; gap: 14px; padding-top: 16px; }
+  .dots { display: flex; gap: 4px; direction: rtl; }
+  .dots i { width: 9px; height: 9px; border: 1px solid var(--ink); display: block; }
+  .dots i.on { background: var(--ink); }
+  .pic { position: relative; width: 100%; aspect-ratio: 1 / 1; max-width: 100%; border: 1px solid var(--ink); background: var(--paper-2); overflow: hidden; }
+  .pic img { width: 100%; height: 100%; object-fit: cover; display: block; filter: sepia(0.12) contrast(1.02); }
+  .stamp {
+    position: absolute; left: 50%; top: 50%; width: 46%; aspect-ratio: 1 / 1; margin: -23% 0 0 -23%;
+    border: 3px solid var(--rust); border-radius: 50%; color: var(--rust);
+    display: grid; place-items: center; text-align: center; font-weight: 700; font-size: clamp(16px, 5vw, 22px); letter-spacing: 0.1em;
+    transform: rotate(-12deg) scale(1.6); opacity: 0; pointer-events: none; mix-blend-mode: multiply;
+  }
+  .stamp::before { content: ""; position: absolute; inset: 6px; border: 1px solid var(--rust); border-radius: 50%; }
+  .stamp.hit { animation: stamp 0.42s cubic-bezier(.2,.9,.3,1.2) forwards; }
+  @keyframes stamp { to { transform: rotate(-12deg) scale(1); opacity: 0.88; } }
+  .name { font-size: 24px; font-weight: 700; line-height: 1.2; }
+  .q { font-size: 13px; color: var(--muted); letter-spacing: 0.04em; margin-top: -8px; }
+  .answers { display: grid; gap: 7px; margin-top: 2px; }
+  .ans {
+    font: inherit; font-size: 16px; text-align: right; color: var(--ink); background: transparent;
+    border: 1px solid var(--ink); padding: 13px 14px; cursor: pointer; display: flex; justify-content: space-between; align-items: center;
+  }
+  .ans span:last-child { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .ans.picked { background: var(--ink); color: var(--paper); }
+  .ans.picked span:last-child { color: var(--paper); }
+  .card.leaving { animation: out 0.22s ease-in forwards; }
+  .card.entering { animation: in 0.26s ease-out; }
+  @keyframes out { to { opacity: 0; transform: translateX(-18px); } }
+  @keyframes in { from { opacity: 0; transform: translateX(18px); } }
+  .big-stamp { position: relative; width: 150px; aspect-ratio: 1 / 1; border: 3px solid var(--rust); border-radius: 50%; color: var(--rust);
+               display: grid; place-items: center; font-weight: 700; font-size: 22px; letter-spacing: 0.12em; transform: rotate(-10deg); mix-blend-mode: multiply; }
+  .big-stamp::before { content: ""; position: absolute; inset: 7px; border: 1px solid var(--rust); border-radius: 50%; }
+  @media (prefers-reduced-motion: reduce) { .card.leaving, .card.entering, .stamp.hit { animation-duration: 0.01s; } }
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script src="shared.js"></script>
+<script>
+(function () {
+  const app = document.getElementById('app');
+  const N = ITEMS.length;
+  const answers = {};
+  let i = 0, busy = false;
+
+  const pad = n => String(n).padStart(2, '0');
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
+    del(k) { try { localStorage.removeItem(k); } catch (e) {} }
+  };
+  if (/[?&]again\b/.test(location.search)) store.del('ln-done');
+
+  // preload images
+  ITEMS.forEach(it => { const im = new Image(); im.src = 'img/' + it.key + '.jpg'; });
+
+  function meta(left, right, onBack) {
+    const m = el('div', 'meta');
+    const r = el('span'); r.append(right);
+    const b = el('button', 'back', '→ הקודם'); b.type = 'button';
+    if (!onBack) b.hidden = true; else b.onclick = onBack;
+    m.append(r, left ? el('span', '', left) : b);
+    return m;
+  }
+
+  function intro() {
+    app.replaceChildren();
+    app.append(meta('דיאלוגים דיגיטליים', '12 חפצים'));
+    const s = el('section', 'sheet');
+    s.append(
+      el('h1', '', 'מתי בפעם האחרונה שמת לב?'),
+      el('p', 'lede', '12 חפצים מהיומיום. לכל אחד, תשובה אחת. בלי לחשוב יותר מדי.'),
+    );
+    const go = el('button', 'go', 'להתחיל ←'); go.type = 'button';
+    go.onclick = () => { i = 0; card(true); };
+    s.append(go, el('p', 'note', 'אנונימי. לא נשמר שום פרט מזהה.'));
+    app.append(s);
+  }
+
+  function card(first) {
+    const it = ITEMS[i];
+    app.replaceChildren();
+    const count = el('b', '', pad(i + 1) + ' / ' + pad(N)); count.dir = 'ltr';
+    app.append(meta(null, count, i > 0 ? () => { if (busy) return; i--; card(); } : null));
+    const c = el('section', 'card' + (first ? '' : ' entering'));
+    const dots = el('div', 'dots');
+    for (let d = 0; d < N; d++) { const x = el('i'); if (d < i) x.className = 'on'; dots.append(x); }
+    const pic = el('div', 'pic');
+    const img = el('img'); img.src = 'img/' + it.key + '.jpg'; img.alt = it.name;
+    const stamp = el('div', 'stamp', 'נרשם');
+    pic.append(img, stamp);
+    const ans = el('div', 'answers');
+    ANSWERS.forEach((a, code) => {
+      const b = el('button', 'ans'); b.type = 'button';
+      b.append(el('span', '', a), el('span', '', pad(code + 1)));
+      if (answers[it.key] === code) b.classList.add('picked');
+      b.onclick = () => choose(code, b, stamp, c);
+      ans.append(b);
+    });
+    c.append(dots, pic, el('div', 'name', it.name), el('div', 'q', 'מתי בפעם האחרונה שמת לב אליו?'), ans);
+    app.append(c);
+    window.scrollTo(0, 0);
+  }
+
+  function choose(code, btn, stamp, c) {
+    if (busy) return;
+    busy = true;
+    answers[ITEMS[i].key] = code;
+    btn.parentNode.querySelectorAll('.ans').forEach(b => b.classList.remove('picked'));
+    btn.classList.add('picked');
+    stamp.classList.add('hit');
+    if (navigator.vibrate) { try { navigator.vibrate(12); } catch (e) {} }
+    setTimeout(() => {
+      c.classList.add('leaving');
+      setTimeout(() => {
+        busy = false;
+        if (i < N - 1) { i++; card(); } else send();
+      }, 220);
+    }, 520);
+  }
+
+  async function send() {
+    app.replaceChildren();
+    app.append(meta('נשלח…', ''));
+    const s = el('section', 'sheet'); app.append(s);
+    s.append(el('p', 'lede', 'שולח…'));
+    let ok = false;
+    if (!window.API_URL) ok = 'test';
+    else {
+      const body = JSON.stringify(answers);
+      try {
+        const r = await fetch(API_URL, { method: 'POST', body });
+        ok = r.ok;
+      } catch (e) {
+        try { await fetch(API_URL, { method: 'POST', body, mode: 'no-cors' }); ok = true; } catch (e2) { ok = false; }
+      }
+    }
+    if (ok) { store.set('ln-done', '1'); done(ok === 'test'); }
+    else failed();
+  }
+
+  function done(test, already) {
+    app.replaceChildren();
+    app.append(meta('דיאלוגים דיגיטליים', 'סוף'));
+    const s = el('section', 'sheet');
+    s.append(el('div', 'big-stamp', 'נבדק'),
+             el('h1', '', already ? 'כבר ענית.' : 'תודה.'),
+             el('p', 'lede', 'עכשיו תסתכלו על המסך.'));
+    if (test) s.append(el('p', 'note', 'מצב בדיקה: עוד לא חובר מקום לשמירת התשובות, אז הן לא נשלחו.'));
+    app.append(s);
+  }
+
+  function failed() {
+    app.replaceChildren();
+    app.append(meta('דיאלוגים דיגיטליים', ''));
+    const s = el('section', 'sheet');
+    s.append(el('h1', '', 'לא נשלח.'), el('p', 'lede', 'בדקו את החיבור לאינטרנט ונסו שוב. התשובות שלכם עדיין כאן.'));
+    const b = el('button', 'go', 'לנסות שוב ←'); b.type = 'button'; b.onclick = send;
+    s.append(b); app.append(s);
+  }
+
+  if (store.get('ln-done')) done(false, true); else intro();
+})();
+</script>
+</body>
+</html>
