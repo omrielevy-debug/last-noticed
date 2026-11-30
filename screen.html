@@ -42,6 +42,9 @@
     font-size: clamp(18px, 2.4vw, 40px); font-weight: 700; min-height: 1.2em;
   }
   #reveal small { display: block; font-size: 0.5em; font-weight: 400; color: var(--rust); margin-top: 0.6em; }
+  #reveal.fade { transition: opacity 2.5s; opacity: 0; }
+  #after { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); text-align: center; white-space: nowrap;
+           font-size: clamp(24px, 3.4vw, 56px); font-weight: 700; }
   #status { position: fixed; right: 3vw; bottom: 3vh; font-size: 12px; color: var(--muted); }
   #qr-src { display: none; }
 </style>
@@ -51,6 +54,7 @@
 <header><h1>מתי בפעם האחרונה שמת לב?</h1><span class="count">ענו: <b id="n">0</b></span></header>
 <div id="hint">סרקו כדי לענות</div>
 <div id="reveal" aria-live="polite"></div>
+<div id="after" aria-live="polite"></div>
 <div id="status"></div>
 <div id="qr-src"></div>
 <script src="qrcode.min.js"></script>
@@ -77,9 +81,12 @@
   const LOOSEN_MS = reduce ? 1000 : 14000;             // how long the code takes to come apart
   let lastTotal = 0, lastChange = performance.now();
   let looseAt = null;                                  // when the code started coming apart
-  let finalAt = null;                                  // when the decoy broke and the real object began to land
+  // the ending, in order: complete (enough answers / quiet / Space) -> decoy whole -> held -> breaks -> real object lands -> name
+  let completeAt = null, wholeAt = null, breakAt = null, afterAt = null;
+  const FORM_MS = 5000, HOLD_MS = 5000, BURST_MS = 3000, STREAM_MS = 9000, FADE_MS = 2500;
   let decoy = null;                                    // the object the grey grains pretend to be
-  let revealed = false, autoRevealed = false, leader = null;
+  let revealed = false, revealDone = false, leader = null;
+  const afterEl = document.getElementById('after');
   const needed = () => Math.max(1, Math.ceil(EXPECT * 2 / 3));   // "most of the room" at question 3
 
   // ---- the particles: one grain per cell of the final picture ----
@@ -260,50 +267,49 @@
       const s = scoreOf(it.key); if (s == null || it.key === best) return;
       if (s < ls) { ls = s; low = it.key; }
     });
-    if (best !== leader) setLeader(best);
-    if (low !== decoy && finalAt == null) setDecoy(low);
-    // the decoy breaks when enough have answered, or the room has gone quiet
-    if (finalAt == null && looseAt != null && leader && (total >= EXPECT || quiet)) finalAt = Math.max(now, looseAt + LOOSEN_MS * 0.6);
-    if (revealed) writeReveal();
+    if (breakAt == null) { if (best !== leader) setLeader(best); if (low !== decoy) setDecoy(low); }
+    // the ending starts when enough have answered, or the room has gone quiet
+    if (completeAt == null && looseAt != null && leader && (total >= EXPECT || quiet)) completeAt = now;
+    if (revealDone) writeReveal();   // late answers still move the percentage
   }
 
   function loosen(now) { looseAt = now; hintEl.classList.add('gone'); }
 
-  // ---- reveal: types itself when the object is whole; Space forces it ----
+  // ---- the name types itself when the object is whole ----
   let typeT = null;
   function writeReveal() {
     if (!leader) return;
     const it = ITEMS.find(x => x.key === leader);
     revealEl.replaceChildren(document.createTextNode(it.name));
     const sm = document.createElement('small');
-    sm.textContent = unseenShare(leader) + '% לא שמו לב אליו';
+    sm.textContent = unseenShare(leader) + '% לא שמו לב ' + it.to;
     revealEl.append(sm);
   }
-  function typeReveal() {
-    if (!leader) return;
-    const it = ITEMS.find(x => x.key === leader);
-    clearInterval(typeT); let k = 0; revealEl.textContent = '';
+  function typeOut(elm, text, ms, done) {
+    clearInterval(typeT); let k = 0; elm.textContent = '';
     typeT = setInterval(() => {
-      k++; revealEl.textContent = it.name.slice(0, k);
-      if (k >= it.name.length) { clearInterval(typeT); writeReveal(); }
-    }, reduce ? 1 : 90);
+      k++; elm.textContent = text.slice(0, k);
+      if (k >= text.length) { clearInterval(typeT); if (done) done(); }
+    }, reduce ? 1 : ms);
   }
 
   addEventListener('keydown', e => {
-    if (e.code === 'Space' || e.key === ' ') {
+    if (e.code === 'Space' || e.key === ' ') {           // don't wait for answers: the same ending, from wherever it is
       e.preventDefault();
-      revealed = !revealed;
-      if (revealed) {
-        const now = performance.now();
-        if (looseAt == null) loosen(now - LOOSEN_MS);
-        if (finalAt == null) finalAt = now;
-        typeReveal();
-      }
-      else { clearInterval(typeT); revealEl.textContent = ''; }
+      const now = performance.now();
+      if (looseAt == null) loosen(now);
+      if (completeAt == null) completeAt = now;
+    } else if (e.key === 'Enter') {                       // after the name: the test turns on the room
+      if (!revealed || afterAt != null) return;
+      afterAt = performance.now();
+      revealEl.classList.add('fade');
+      setTimeout(() => typeOut(afterEl, 'שמתם לב ששאלה 8 הייתה שונה?', 110), FADE_MS);
     } else if (e.key === 'r' || e.key === 'R') {          // a new round: the code draws itself back
       since = Date.now(); store.set('ln-since', String(since));
-      total = 0; reached = 0; counts = {}; leader = null; revealed = false; autoRevealed = false;
-      revealEl.textContent = ''; nEl.textContent = '0'; looseAt = null; finalAt = null; decoy = null; hintEl.classList.remove('gone');
+      total = 0; reached = 0; counts = {}; leader = null; decoy = null; revealed = false; revealDone = false;
+      looseAt = completeAt = wholeAt = breakAt = afterAt = null;
+      clearInterval(typeT); revealEl.textContent = ''; revealEl.classList.remove('fade'); afterEl.textContent = '';
+      nEl.textContent = '0'; hintEl.classList.remove('gone');
       lastTotal = 0; lastChange = performance.now();
       if (DEMO) ITEMS.forEach(it => counts[it.key] = [0, 0, 0, 0, 0]);
       poll();
@@ -330,24 +336,34 @@
     // the pencil drawing itself, fading as its grains leave
     if (loose < 1) { ctx.globalAlpha = 1 - loose; ctx.drawImage(pencil, B.x, B.y, B.s, B.s); }
 
-    // before the break: loose grains gather into the decoy, clearer with every answer.
-    // after it: they burst, then land on the real object in a stream, taking its colours.
-    const BURST = 1100, STREAM = 3200;
-    const since0 = finalAt == null ? -1 : now - finalAt;
-    const held = finalAt == null && decoy && ghosts[decoy] ? Math.floor(Math.min(1, total / EXPECT) * P) : 0;
-    const looseN = loose * P;
+    // before the break: loose grains gather into the decoy, clearer with every answer
+    // (and, once the ending has started, they finish gathering on their own).
+    let heldFrac = breakAt == null && decoy && ghosts[decoy] ? Math.min(1, total / EXPECT) : 0;
+    if (heldFrac > 0 || (completeAt != null && breakAt == null && decoy && ghosts[decoy]))
+      heldFrac = Math.max(heldFrac, completeAt == null ? 0 : Math.min(1, (now - completeAt) / FORM_MS));
+    const held = Math.floor(heldFrac * P), looseN = loose * P;
+    // the decoy is whole -> it holds -> it breaks
+    if (completeAt != null && breakAt == null && leader && samples[leader] && loose >= 1) {
+      const decoyReady = !decoy || !ghosts[decoy] || heldFrac >= 1;
+      if (decoyReady && wholeAt == null) wholeAt = now;
+      if (wholeAt != null && now - wholeAt >= (decoy ? HOLD_MS : 0)) breakAt = now;
+    }
+    // after the break: a slow scattering, then the real object lands in a long stream, taking its colours
+    const since0 = breakAt == null ? -1 : now - breakAt;
+    const fade = afterAt == null ? 1 : Math.max(0, 1 - (now - afterAt) / FADE_MS);
     const grain = Math.max(1.6, B.s / 320), dot = B.s / RES * 0.8;
-    let allIn = finalAt != null && leader && samples[leader];
+    let allIn = breakAt != null;
 
     for (let k = 0; k < P; k++) {
       const p = byOrder[k];
       let gx, gy, sp, landing = false;
       if (k >= looseN) { gx = p.hx; gy = p.hy; sp = 0.08; }                       // still part of the drawing
-      else if (since0 >= 0 && samples[leader]) {
-        if (since0 < BURST + p.r * STREAM) {                                       // thrown outward
+      else if (since0 >= 0) {
+        if (since0 < BURST_MS + p.r * STREAM_MS) {                                 // the decoy coming apart
           const ax = p.x - 0.5, ay = p.y - 0.5, len = Math.hypot(ax, ay) || 1;
-          gx = p.x + ax / len * 0.06 + Math.sin(p.ph) * 0.02; gy = p.y + ay / len * 0.06 + Math.cos(p.ph) * 0.02; sp = 0.06;
-        } else { gx = p.tx; gy = p.ty; sp = 0.07; landing = true; }
+          gx = p.x + ax / len * 0.02 + Math.sin(t * 0.8 + p.ph * 3) * 0.01;
+          gy = p.y + ay / len * 0.02 + Math.cos(t * 0.7 + p.ph * 2) * 0.01; sp = 0.05;
+        } else { gx = p.tx; gy = p.ty; sp = 0.035; landing = true; }
       } else if (k < held && p.dx != null) {                                       // pretending to be the decoy
         gx = p.dx + Math.sin(t * 0.9 + p.ph * 5) * 0.006; gy = p.dy + Math.cos(t * 0.8 + p.ph * 4) * 0.006; sp = 0.03;
       } else {                                                                     // drifting through the room
@@ -358,16 +374,20 @@
       p.x += (gx - p.x) * sp; p.y += (gy - p.y) * sp;
       const settled = landing && Math.abs(p.x - p.tx) + Math.abs(p.y - p.ty) < 0.015;
       if (!settled) allIn = false;
-      if (settled) { ctx.globalAlpha = 1; ctx.fillStyle = p.c; ctx.fillRect(B.x + p.x * B.s, B.y + p.y * B.s, dot, dot); }
+      if (settled) { ctx.globalAlpha = fade; ctx.fillStyle = p.c; ctx.fillRect(B.x + p.x * B.s, B.y + p.y * B.s, dot, dot); }
       else {
-        ctx.globalAlpha = k < looseN ? (k < held ? 0.85 : 0.7) : 0.5 * (1 - loose) + 0.2;
+        ctx.globalAlpha = (k < looseN ? (k < held ? 0.85 : 0.7) : 0.5 * (1 - loose) + 0.2) * fade;
         ctx.fillStyle = p.g; ctx.fillRect(B.x + p.x * B.s, B.y + p.y * B.s, grain, grain);
       }
     }
     ctx.globalAlpha = 1;
 
-    // when it is whole, its name types itself
-    if (allIn && !revealed && !autoRevealed) { autoRevealed = true; revealed = true; typeReveal(); }
+    // when it is whole, its name types itself, slowly
+    if (allIn && !revealed) {
+      revealed = true;
+      const it = ITEMS.find(x => x.key === leader);
+      setTimeout(() => typeOut(revealEl, it.name, 160, () => { revealDone = true; writeReveal(); }), 1200);
+    }
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);

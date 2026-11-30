@@ -82,8 +82,8 @@
   .ans span:last-child { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
   .ans.picked { background: var(--ink); color: var(--paper); }
   .ans.picked span:last-child { color: var(--paper); }
-  .twist-head { font-size: clamp(24px, 7vw, 30px); font-weight: 700; line-height: 1.2; text-wrap: balance; }
-  .twist-head em { font-style: normal; color: var(--rust); display: block; }
+  .mosaic { position: absolute; inset: 0; display: grid; gap: 1px; background: var(--ink); }
+  .mosaic img { width: 100%; height: 100%; object-fit: cover; display: block; filter: sepia(0.12) contrast(1.02); min-height: 0; }
   .card.leaving { animation: out 0.22s ease-in forwards; }
   .card.entering { animation: in 0.26s ease-out; }
   @keyframes out { to { opacity: 0; transform: translateX(-18px); } }
@@ -102,7 +102,7 @@
   const app = document.getElementById('app');
   const N = ITEMS.length;
   const answers = {};
-  let i = 0, busy = false, twistDone = false, pinged = false;
+  let i = 0, busy = false, pinged = false;
   const phoneId = Math.random().toString(36).slice(2, 12);
   // tells the screen this phone reached question 3; the code there starts to come apart
   function ping() {
@@ -142,83 +142,96 @@
       el('p', 'lede', '12 חפצים מהיומיום. לכל אחד, תשובה אחת. בלי לחשוב יותר מדי.'),
     );
     const go = el('button', 'go', 'להתחיל ←'); go.type = 'button';
-    go.onclick = () => { i = 0; twistDone = false; card(true); };
+    go.onclick = () => { i = 0; twistShown = false; card(true); };
     s.append(go, el('p', 'note', 'אנונימי. לא נשמר שום פרט מזהה.'));
     app.append(s);
+  }
+
+  // Thirteen steps: seven objects, the turned question, five objects. It must look like any other card.
+  const STEPS = N + 1;
+  const stepOf = idx => idx < TWIST_AFTER ? idx + 1 : idx + 2;   // object index -> step number
+  let twistShown = false;
+
+  // one card: picture, a bold line, a small question, five buttons in a fresh order
+  function sheetCard(o) {
+    app.replaceChildren();
+    const count = el('b', '', pad(o.step) + ' / ' + pad(STEPS)); count.dir = 'ltr';
+    app.append(meta(null, count, o.onBack));
+    const c = el('section', 'card' + (o.first ? '' : ' entering'));
+    const dots = el('div', 'dots');
+    for (let d = 0; d < STEPS; d++) { const x = el('i'); if (d < o.step - 1) x.className = 'on'; dots.append(x); }
+    const pic = el('div', 'pic');
+    pic.append(o.picture);
+    const stamp = el('div', 'stamp', 'נרשם');
+    pic.append(stamp);
+    const ans = el('div', 'answers');
+    o.options.forEach((opt, pos) => {
+      const b = el('button', 'ans'); b.type = 'button';
+      b.append(el('span', '', opt.label), el('span', '', pad(pos + 1)));
+      if (opt.picked) b.classList.add('picked');
+      b.onclick = () => {
+        if (busy) return;
+        busy = true;
+        ans.querySelectorAll('.ans').forEach(x => x.classList.remove('picked'));
+        b.classList.add('picked');
+        stamp.classList.add('hit');
+        if (navigator.vibrate) { try { navigator.vibrate(12); } catch (e) {} }
+        opt.pick();
+        setTimeout(() => {
+          c.classList.add('leaving');
+          setTimeout(() => { busy = false; o.next(); }, 220);
+        }, 520);
+      };
+      ans.append(b);
+    });
+    c.append(dots, pic, el('div', 'name', o.title), el('div', 'q', o.question), ans);
+    app.append(c);
+    window.scrollTo(0, 0);
   }
 
   function card(first) {
     const it = ITEMS[i];
     if (i === 2) ping();
-    app.replaceChildren();
-    const count = el('b', '', pad(i + 1) + ' / ' + pad(N)); count.dir = 'ltr';
-    app.append(meta(null, count, i > 0 ? () => { if (busy) return; i--; card(); } : null));
-    const c = el('section', 'card' + (first ? '' : ' entering'));
-    const dots = el('div', 'dots');
-    for (let d = 0; d < N; d++) { const x = el('i'); if (d < i) x.className = 'on'; dots.append(x); }
-    const pic = el('div', 'pic');
     const img = el('img'); img.src = 'img/' + it.key + '.jpg'; img.alt = it.name;
-    const stamp = el('div', 'stamp', 'נרשם');
-    pic.append(img, stamp);
-    const ans = el('div', 'answers');
-    shuffle(ANSWERS.map((a, code) => code)).forEach((code, pos) => {   // a new order every card, so nobody answers on autopilot
-      const b = el('button', 'ans'); b.type = 'button';
-      b.append(el('span', '', ANSWERS[code]), el('span', '', pad(pos + 1)));
-      if (answers[it.key] === code) b.classList.add('picked');
-      b.onclick = () => choose(code, b, stamp, c);
-      ans.append(b);
+    sheetCard({
+      first, step: stepOf(i), picture: img, title: it.name,
+      question: 'מתי בפעם האחרונה שמת לב ' + it.to + '?',
+      onBack: i > 0 ? () => { if (busy) return; if (i === TWIST_AFTER && twistShown) twist(); else { i--; card(); } } : null,
+      options: shuffle(ANSWERS.map((a, code) => code)).map(code => ({   // a new order every card, so nobody answers on autopilot
+        label: ANSWERS[code], picked: answers[it.key] === code, pick: () => { answers[it.key] = code; }
+      })),
+      next: afterObject
     });
-    c.append(dots, pic, el('div', 'name', it.name), el('div', 'q', 'מתי בפעם האחרונה שמת לב אליו?'), ans);
-    app.append(c);
-    window.scrollTo(0, 0);
   }
 
-  function choose(code, btn, stamp, c) {
-    if (busy) return;
-    busy = true;
-    answers[ITEMS[i].key] = code;
-    btn.parentNode.querySelectorAll('.ans').forEach(b => b.classList.remove('picked'));
-    btn.classList.add('picked');
-    stamp.classList.add('hit');
-    if (navigator.vibrate) { try { navigator.vibrate(12); } catch (e) {} }
-    setTimeout(() => {
-      c.classList.add('leaving');
-      setTimeout(() => {
-        busy = false;
-        if (i === TWIST_AFTER - 1 && !twistDone) { twistDone = true; if (twist()) return; }
-        if (i < N - 1) { i++; card(); } else send();
-      }, 220);
-    }, 520);
+  function afterObject() {
+    if (i === TWIST_AFTER - 1 && twist()) return;
+    if (i < N - 1) { i++; card(); } else send();
   }
 
   // "You didn't notice these. Which of them noticed you?" Only the objects this person
   // marked 'only when it broke' or "don't remember" among the first seven; up to five.
+  // Not saved anywhere: it is a moment, and it is dressed exactly like the others.
   function twist() {
     const pool = ITEMS.slice(0, TWIST_AFTER).filter(it => answers[it.key] === 3 || answers[it.key] === 4);
     if (!pool.length) return false;
+    twistShown = true;
     const opts = shuffle(pool).slice(0, 5);
-    app.replaceChildren();
-    app.append(meta(null, el('b', '', '?'), null));
-    const c = el('section', 'card entering');
-    const dots = el('div', 'dots');
-    for (let d = 0; d < N; d++) { const x = el('i'); if (d < TWIST_AFTER) x.className = 'on'; dots.append(x); }
-    const head = el('div', 'twist-head', 'לא שמת לב לאלה.');
-    head.append(el('em', '', 'מי מהם שם לב אליך?'));
-    const ans = el('div', 'answers');
-    opts.forEach((it, pos) => {
-      const b = el('button', 'ans'); b.type = 'button';
-      b.append(el('span', '', it.name), el('span', '', pad(pos + 1)));
-      b.onclick = () => {
-        if (busy) return; busy = true;
-        b.classList.add('picked');
-        if (navigator.vibrate) { try { navigator.vibrate(12); } catch (e) {} }
-        setTimeout(() => { c.classList.add('leaving'); setTimeout(() => { busy = false; i = TWIST_AFTER; card(); }, 220); }, 520);
-      };
-      ans.append(b);
+    const mosaic = el('div', 'mosaic');
+    const cols = opts.length === 1 ? 1 : 2, rows = Math.ceil(opts.length / cols);
+    mosaic.style.gridTemplateColumns = 'repeat(' + cols + ', 1fr)';
+    mosaic.style.gridTemplateRows = 'repeat(' + rows + ', 1fr)';
+    opts.forEach((it, k) => {
+      const im = el('img'); im.src = 'img/' + it.key + '.jpg'; im.alt = it.name;
+      if (opts.length % 2 === 1 && opts.length > 1 && k === opts.length - 1) im.style.gridColumn = 'span 2';
+      mosaic.append(im);
     });
-    c.append(dots, head, ans);
-    app.append(c);
-    window.scrollTo(0, 0);
+    sheetCard({
+      step: TWIST_AFTER + 1, picture: mosaic, title: 'לא שמת לב לאלה.', question: 'מי מהם שם לב אליך?',
+      onBack: () => { if (busy) return; i = TWIST_AFTER - 1; card(); },
+      options: opts.map(it => ({ label: it.name, picked: false, pick: () => {} })),
+      next: () => { i = TWIST_AFTER; card(); }
+    });
     return true;
   }
 
