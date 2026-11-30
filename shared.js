@@ -20,4 +20,4 @@ window.ITEMS = [
 ];
 
 // Answer codes: the higher the number, the longer since anyone noticed.
-window.ANSWERS = ['היום', 'השבוע', 'החודש', 'רק כשהתקלקל', 'אף פעם'];
+window.ANSWERS = ['היום', 'השבוע', 'החודש', 'רק כשהתקלקל', 'לא זוכר'];
