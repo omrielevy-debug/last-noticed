@@ -6,7 +6,7 @@
 <title>מתי בפעם האחרונה שמת לב</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cousine:wght@400;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Hebrew:wght@400;700&display=swap">
 <style>
   /* An underground leaflet: typewriter on paper, one object per sheet, a rubber stamp for each answer. */
   :root {
@@ -16,7 +16,7 @@
     --muted: #7a6f62;
     --rule: rgba(42, 37, 32, 0.28);
     --rust: #8c4a2b;
-    --type: "Cousine", "Courier New", ui-monospace, monospace;
+    --type: "IBM Plex Sans Hebrew", "Arial Hebrew", Arial, sans-serif;
     color-scheme: light;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -40,10 +40,10 @@
     padding-right: max(20px, env(safe-area-inset-right, 0px));
     display: flex; flex-direction: column;
   }
-  .meta { display: flex; justify-content: space-between; align-items: center; font-size: 12px; letter-spacing: 0.08em; color: var(--muted);
+  .meta { display: flex; justify-content: space-between; align-items: center; font-size: 12px; letter-spacing: 0; color: var(--muted);
           border-bottom: 1px solid var(--rule); padding-bottom: 10px; }
   .meta b { color: var(--ink); font-weight: 700; font-variant-numeric: tabular-nums; }
-  .back { background: none; border: 0; font: inherit; color: var(--muted); cursor: pointer; padding: 4px 0; letter-spacing: 0.06em; }
+  .back { background: none; border: 0; font: inherit; color: var(--muted); cursor: pointer; padding: 4px 0; letter-spacing: 0; }
   .back[hidden] { display: none; }
   .back:focus-visible, .ans:focus-visible, .go:focus-visible { outline: 2px solid var(--rust); outline-offset: 3px; }
 
@@ -51,8 +51,8 @@
   .sheet { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 22px; padding-block: 24px; }
   h1 { font-size: clamp(28px, 8.4vw, 38px); line-height: 1.12; font-weight: 700; letter-spacing: -0.01em; text-wrap: balance; }
   .lede { font-size: 15px; line-height: 1.7; color: var(--ink); max-width: 30ch; }
-  .note { font-size: 12px; line-height: 1.6; color: var(--muted); letter-spacing: 0.04em; }
-  .go { align-self: flex-start; font: inherit; font-size: 16px; font-weight: 700; letter-spacing: 0.08em;
+  .note { font-size: 12px; line-height: 1.6; color: var(--muted); letter-spacing: 0; }
+  .go { align-self: flex-start; font: inherit; font-size: 16px; font-weight: 700; letter-spacing: 0;
         background: var(--ink); color: var(--paper); border: 0; padding: 14px 22px; cursor: pointer; }
   .go:active { transform: translateY(1px); }
 
@@ -66,14 +66,14 @@
   .stamp {
     position: absolute; left: 50%; top: 50%; width: 46%; aspect-ratio: 1 / 1; margin: -23% 0 0 -23%;
     border: 3px solid var(--rust); border-radius: 50%; color: var(--rust);
-    display: grid; place-items: center; text-align: center; font-weight: 700; font-size: clamp(16px, 5vw, 22px); letter-spacing: 0.1em;
+    display: grid; place-items: center; text-align: center; font-weight: 700; font-size: clamp(16px, 5vw, 22px); letter-spacing: 0;
     transform: rotate(-12deg) scale(1.6); opacity: 0; pointer-events: none; mix-blend-mode: multiply;
   }
   .stamp::before { content: ""; position: absolute; inset: 6px; border: 1px solid var(--rust); border-radius: 50%; }
   .stamp.hit { animation: stamp 0.42s cubic-bezier(.2,.9,.3,1.2) forwards; }
   @keyframes stamp { to { transform: rotate(-12deg) scale(1); opacity: 0.88; } }
   .name { font-size: 24px; font-weight: 700; line-height: 1.2; }
-  .q { font-size: 13px; color: var(--muted); letter-spacing: 0.04em; margin-top: -8px; }
+  .q { font-size: 13px; color: var(--muted); letter-spacing: 0; margin-top: -8px; }
   .answers { display: grid; gap: 7px; margin-top: 2px; }
   .ans {
     font: inherit; font-size: 16px; text-align: right; color: var(--ink); background: transparent;
@@ -87,7 +87,7 @@
   @keyframes out { to { opacity: 0; transform: translateX(-18px); } }
   @keyframes in { from { opacity: 0; transform: translateX(18px); } }
   .big-stamp { position: relative; width: 150px; aspect-ratio: 1 / 1; border: 3px solid var(--rust); border-radius: 50%; color: var(--rust);
-               display: grid; place-items: center; font-weight: 700; font-size: 22px; letter-spacing: 0.12em; transform: rotate(-10deg); mix-blend-mode: multiply; }
+               display: grid; place-items: center; font-weight: 700; font-size: 22px; letter-spacing: 0; transform: rotate(-10deg); mix-blend-mode: multiply; }
   .big-stamp::before { content: ""; position: absolute; inset: 7px; border: 1px solid var(--rust); border-radius: 50%; }
   @media (prefers-reduced-motion: reduce) { .card.leaving, .card.entering, .stamp.hit { animation-duration: 0.01s; } }
 </style>

@@ -6,7 +6,7 @@
 <title>מתי בפעם האחרונה שמת לב · מסך</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cousine:wght@400;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Hebrew:wght@400;700&display=swap">
 <style>
   /* The projector: twelve objects on paper; the one nobody notices assembles itself in the middle. */
   :root {
@@ -15,7 +15,7 @@
     --muted: #7a6f62;
     --rule: rgba(42, 37, 32, 0.28);
     --rust: #8c4a2b;
-    --type: "Cousine", "Courier New", ui-monospace, monospace;
+    --type: "IBM Plex Sans Hebrew", "Arial Hebrew", Arial, sans-serif;
     color-scheme: light;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -30,7 +30,7 @@
   header {
     position: fixed; top: 0; left: 0; right: 0; display: flex; justify-content: space-between; align-items: baseline;
     padding: 2.2vh 3vw 1.4vh; border-bottom: 1px solid var(--rule); margin: 0 3vw; padding-inline: 0;
-    font-size: clamp(14px, 1.5vw, 22px); letter-spacing: 0.05em;
+    font-size: clamp(14px, 1.5vw, 22px); letter-spacing: 0;
   }
   header h1 { font-size: inherit; font-weight: 700; }
   header .count { color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -41,15 +41,15 @@
   }
   #qr { background: var(--paper); padding: 10px; border: 1px solid var(--ink); }
   #qr img, #qr canvas { display: block; }
-  #qr-wrap p { font-size: clamp(12px, 1.2vw, 18px); letter-spacing: 0.08em; color: var(--ink); text-align: center; }
+  #qr-wrap p { font-size: clamp(12px, 1.2vw, 18px); letter-spacing: 0; color: var(--ink); text-align: center; }
   #qr-wrap.big { left: 50%; top: 52%; transform: translate(-50%, -50%) scale(1); }
   #qr-wrap.small { left: 3vw; top: auto; bottom: 2vh; transform: scale(0.3); transform-origin: left bottom; }
   #reveal {
     position: fixed; left: 50%; transform: translateX(-50%); text-align: center; white-space: nowrap;
-    font-size: clamp(18px, 2.4vw, 40px); font-weight: 700; letter-spacing: 0.02em; min-height: 1.2em;
+    font-size: clamp(18px, 2.4vw, 40px); font-weight: 700; letter-spacing: 0; min-height: 1.2em;
   }
-  #reveal small { display: block; font-size: 0.5em; font-weight: 400; color: var(--rust); letter-spacing: 0.08em; margin-top: 0.6em; }
-  #status { position: fixed; right: 3vw; bottom: 3vh; font-size: 12px; color: var(--muted); letter-spacing: 0.06em; }
+  #reveal small { display: block; font-size: 0.5em; font-weight: 400; color: var(--rust); letter-spacing: 0; margin-top: 0.6em; }
+  #status { position: fixed; right: 3vw; bottom: 3vh; font-size: 12px; color: var(--muted); letter-spacing: 0; }
 </style>
 </head>
 <body>
@@ -67,6 +67,7 @@
   const revealEl = document.getElementById('reveal'), statusEl = document.getElementById('status');
   const DEMO = /[?&]demo\b/.test(location.search);
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  try { document.fonts.load('400 16px "IBM Plex Sans Hebrew"', 'א'); } catch (e) {}   // the canvas labels need the font loaded
   const store = {
     get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
     set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
@@ -240,7 +241,7 @@
     ctx.clearRect(0, 0, W, H);
 
     // thumbnails: the more people noticed it, the more it fades
-    ctx.font = '400 ' + Math.max(11, Math.round(L.thumbs[0].s * 0.085)) + 'px Cousine, "Courier New", monospace';
+    ctx.font = '400 ' + Math.max(11, Math.round(L.thumbs[0].s * 0.085)) + 'px "IBM Plex Sans Hebrew", Arial, sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.direction = 'rtl';
     ITEMS.forEach((it, k) => {
       const s = scoreOf(it.key), target = s == null ? 0.55 : 0.08 + 0.82 * s;
