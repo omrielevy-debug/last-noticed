@@ -19,5 +19,7 @@ window.ITEMS = [
   { key: 'signs',      name: 'שלטי ההכוונה ברחוב', to: 'אליהם' }
 ];
 
-// Answer codes: the higher the number, the longer since anyone noticed.
-window.ANSWERS = ['היום', 'השבוע', 'החודש', 'רק כשהתקלקל', 'לא זוכר'];
+// Answer codes (stored as the index). WEIGHTS: how unnoticed each answer says the object is;
+// 'only when it broke' weighs most, 'don't have one' is left out of the count.
+window.ANSWERS = ['היום', 'השבוע', 'החודש', 'רק כשהתקלקל', 'לא זוכר', 'אין לי'];
+window.WEIGHTS = [0, 1, 2, 4, 3, null];

@@ -102,12 +102,13 @@
   const app = document.getElementById('app');
   const N = ITEMS.length;
   const answers = {};
-  let i = 0, busy = false, pinged = false;
+  let i = 0, busy = false;
+  const sentSteps = new Set();
   const phoneId = Math.random().toString(36).slice(2, 12);
-  // tells the screen this phone reached question 3; the code there starts to come apart
-  function ping() {
-    if (pinged || !window.API_URL) return; pinged = true;
-    try { fetch(API_URL, { method: 'POST', body: JSON.stringify({ ping: 'q3', id: phoneId }), mode: 'no-cors' }).catch(() => {}); } catch (e) {}
+  // every card this phone opens tells the screen; each one shakes a little graphite loose there
+  function ping(step) {
+    if (sentSteps.has(step) || !window.API_URL) return; sentSteps.add(step);
+    try { fetch(API_URL, { method: 'POST', body: JSON.stringify({ ping: 'step', id: phoneId, step: step }), mode: 'no-cors' }).catch(() => {}); } catch (e) {}
   }
   const TWIST_AFTER = 7;   // the turned question comes after the 7th object
   const shuffle = a => { a = a.slice(); for (let k = a.length - 1; k > 0; k--) { const j = Math.random() * (k + 1) | 0; [a[k], a[j]] = [a[j], a[k]]; } return a; };
@@ -154,6 +155,7 @@
 
   // one card: picture, a bold line, a small question, five buttons in a fresh order
   function sheetCard(o) {
+    ping(o.step);
     app.replaceChildren();
     const count = el('b', '', pad(o.step) + ' / ' + pad(STEPS)); count.dir = 'ltr';
     app.append(meta(null, count, o.onBack));
@@ -191,7 +193,6 @@
 
   function card(first) {
     const it = ITEMS[i];
-    if (i === 2) ping();
     const img = el('img'); img.src = 'img/' + it.key + '.jpg'; img.alt = it.name;
     sheetCard({
       first, step: stepOf(i), picture: img, title: it.name,
