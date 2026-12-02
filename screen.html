@@ -51,7 +51,7 @@
 </head>
 <body>
 <canvas id="c"></canvas>
-<header><h1>מתי בפעם האחרונה שמת לב?</h1><span class="count">ענו: <b id="n">0</b></span></header>
+<header><h1>מתי בפעם האחרונה שמת לב?</h1><span class="count">ענו: <b id="n" dir="ltr">0</b></span></header>
 <div id="hint">סרקו כדי לענות</div>
 <div id="reveal" aria-live="polite"></div>
 <div id="after" aria-live="polite"></div>
@@ -77,12 +77,12 @@
   if (!since) { since = Date.now(); store.set('ln-since', String(since)); }   // a fresh screen counts from now
   let total = 0, reached = 0, taps = 0, counts = {};
   let EXPECT = Number(store.get('ln-expect9') || 9);   // answers that finish the build; + / - to change
-  const QUIET_MS = 60000;                              // ...or a minute with no new answer
+  const START_SHARE = 0.8;                             // the ending starts once 80% of them have finished
   const LOOSEN_MS = reduce ? 1000 : 14000;             // how long the code takes to come apart
   let lastTotal = 0, lastChange = performance.now();
   let puffed = 0;                                      // grains already thrown loose
   let looseAt = null;                                  // when the code started coming apart
-  // the ending, in order: complete (enough answers / quiet / Space) -> decoy whole -> held -> breaks -> real object lands -> name
+  // the ending, in order: complete (80% finished / Space) -> decoy whole -> held -> breaks -> real object lands -> name
   let completeAt = null, wholeAt = null, breakAt = null, afterAt = null;
   const FORM_MS = 5000, HOLD_MS = 5000, BURST_MS = 3000, STREAM_MS = 9000, FADE_MS = 2500;
   let decoy = null;                                    // the object the grey grains pretend to be
@@ -231,7 +231,7 @@
     revealEl.style.top = (cy + S / 2 + H * 0.02) + 'px';
     hintEl.style.top = (cy + S / 2 + H * 0.015) + 'px';
   }
-  addEventListener('resize', layout); layout();
+  addEventListener('resize', layout); layout(); showCount();
 
   // ---- polling ----
   async function poll() {
@@ -271,11 +271,10 @@
 
   function update() {
     if (total !== lastTotal) { lastTotal = total; lastChange = performance.now(); }
-    nEl.textContent = total;
+    showCount();
     const now = performance.now();
-    const quiet = total > 0 && now - lastChange > QUIET_MS;
-    // the code comes apart once most of the room is past question 3 or done, or after a quiet minute
-    if (looseAt == null && (reached >= needed() || total >= needed() || quiet)) loosen(now);
+    // the code comes apart once most of the room is past question 3
+    if (looseAt == null && (reached >= needed() || total >= needed())) loosen(now);
     // the real object: least noticed. The decoy: the one everybody did notice.
     let best = null, bs = -1, low = null, ls = 2;
     ITEMS.forEach(it => {
@@ -287,11 +286,12 @@
       if (s < ls) { ls = s; low = it.key; }
     });
     if (breakAt == null) { if (best !== leader) setLeader(best); if (low !== decoy) setDecoy(low); }
-    // the ending starts when enough have answered, or the room has gone quiet
-    if (completeAt == null && looseAt != null && leader && (total >= EXPECT || quiet)) completeAt = now;
+    // the ending starts when 80% of the room has finished (or Space)
+    if (completeAt == null && looseAt != null && leader && total >= Math.ceil(EXPECT * START_SHARE)) completeAt = now;
     if (revealDone) writeReveal();   // late answers still move the percentage
   }
 
+  function showCount() { nEl.textContent = total + ' / ' + EXPECT; }
   function loosen(now) { looseAt = now; hintEl.classList.add('gone'); }
 
   // ---- the name types itself when the object is whole ----
@@ -328,12 +328,12 @@
       total = 0; reached = 0; taps = 0; counts = {}; leader = null; decoy = null; revealed = false; revealDone = false;
       looseAt = completeAt = wholeAt = breakAt = afterAt = null; puffed = 0;
       clearInterval(typeT); revealEl.textContent = ''; revealEl.classList.remove('fade'); afterEl.textContent = '';
-      nEl.textContent = '0'; hintEl.classList.remove('gone');
+      hintEl.classList.remove('gone'); showCount();
       lastTotal = 0; lastChange = performance.now();
       if (DEMO) ITEMS.forEach(it => counts[it.key] = [0, 0, 0, 0, 0, 0]);
       poll();
-    } else if (e.key === '+' || e.key === '=') { EXPECT = Math.min(200, EXPECT + 1); store.set('ln-expect9', String(EXPECT)); }
-    else if (e.key === '-') { EXPECT = Math.max(1, EXPECT - 1); store.set('ln-expect9', String(EXPECT)); }
+    } else if (e.key === '+' || e.key === '=') { EXPECT = Math.min(200, EXPECT + 1); store.set('ln-expect9', String(EXPECT)); showCount(); }
+    else if (e.key === '-') { EXPECT = Math.max(1, EXPECT - 1); store.set('ln-expect9', String(EXPECT)); showCount(); }
     else if (e.key === 'f' || e.key === 'F') toggleFull();
   });
   addEventListener('dblclick', toggleFull);
