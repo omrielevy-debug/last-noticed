@@ -318,12 +318,12 @@
       const now = performance.now();
       if (looseAt == null) loosen(now);
       if (completeAt == null) completeAt = now;
-    } else if (e.key === 'Enter') {                       // after the name: the test turns on the room
+    } else if (e.code === 'Enter' || e.code === 'NumpadEnter' || e.key === 'Enter') {                       // after the name: the test turns on the room
       if (!revealed || afterAt != null) return;
       afterAt = performance.now();
       revealEl.classList.add('fade');
       setTimeout(() => typeOut(afterEl, 'שמתם לב ששאלה 8 הייתה שונה?', 110), FADE_MS);
-    } else if (e.key === 'r' || e.key === 'R') {          // a new round: the code draws itself back
+    } else if (e.code === 'KeyR') {          // a new round: the code draws itself back
       since = Date.now(); store.set('ln-since', String(since));
       total = 0; reached = 0; taps = 0; counts = {}; leader = null; decoy = null; revealed = false; revealDone = false;
       looseAt = completeAt = wholeAt = breakAt = afterAt = null; puffed = 0;
@@ -332,9 +332,9 @@
       lastTotal = 0; lastChange = performance.now();
       if (DEMO) ITEMS.forEach(it => counts[it.key] = [0, 0, 0, 0, 0, 0]);
       poll();
-    } else if (e.key === '+' || e.key === '=') { EXPECT = Math.min(200, EXPECT + 1); store.set('ln-expect9', String(EXPECT)); showCount(); }
-    else if (e.key === '-') { EXPECT = Math.max(1, EXPECT - 1); store.set('ln-expect9', String(EXPECT)); showCount(); }
-    else if (e.key === 'f' || e.key === 'F') toggleFull();
+    } else if (e.code === 'Equal' || e.code === 'NumpadAdd' || e.key === '+') { EXPECT = Math.min(200, EXPECT + 1); store.set('ln-expect9', String(EXPECT)); showCount(); }
+    else if (e.code === 'Minus' || e.code === 'NumpadSubtract' || e.key === '-') { EXPECT = Math.max(1, EXPECT - 1); store.set('ln-expect9', String(EXPECT)); showCount(); }
+    else if (e.code === 'KeyF') toggleFull();   // physical keys, so a Hebrew keyboard works too
   });
   addEventListener('dblclick', toggleFull);
   function toggleFull() {
