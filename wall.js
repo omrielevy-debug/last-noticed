@@ -387,6 +387,43 @@
     clearInterval(noteT); let k = 0; note2.textContent = '';
     noteT = setInterval(() => { k++; note2.textContent = text.slice(0, k); if (k >= text.length) clearInterval(noteT); }, 150);
   }
+  // ---- after it all: the last picture blurs, and the work is told in a few slides, in Omri's own words
+  const SLIDES = [
+    ['נקודת המוצא', ['מכונה שההצלחה שלה היא בכך שלא שמים לב אליה.', 'המילים שמלוות את המחקר שלי הן שקיפות, אשליה והיעדר.']],
+    ['החיבור האישי', ['אני חושב על כל הפעולות הקטנות האלה כעל עבודה שבמידה מסוימת נעלמת לעין.']],
+    ['החלום', ['בתוך הכלי היה אזור נסתר לגמרי.', 'הבגדים לא היו מקופלים. הם פשוט המתינו לי שאטפל בהם אחר כך.']],
+    ['הכיוון הראשון — מערכת ביתית לסידור חפצים', ['בקיר יש פתח קטן וריבועי ולצידו מסך חכם. אפשר לאסוף חפצים שמפוזרים בבית ולהכניס אותם יחד לפתח, בלי למיין אותם מראש.', 'במבט על הבית כמעט לא רואים אותה.']],
+    ['מה מצאנו בבדיקה', ['בחיפוש הראשוני לא מצאנו מערכת שמשלבת את כל מה שדמיינתי: הכנסת ערימה מעורבבת לפתח אחד, הפרדה וזיהוי אוטומטיים, בחירת יעד ושינוע סמוי בין חדרי הבית.']],
+    ['הכיוון השני — הצגה הומוריסטית ואמנותית בכיתה', ['הקהל יראה פתח קטן ושקט, ובאמצעות הסאונד והמסך ידמיין את הבית והמנגנון הגדול שפועל מאחוריו.', 'הפער בין החזית השקטה והשקופה של המכונה לבין כל מה שמתרחש מאחוריה.']]
+  ];
+  const deck = document.createElement('div');
+  deck.style.cssText = 'position:fixed;inset:0;z-index:7;display:none;align-items:center;justify-content:center;pointer-events:none;direction:rtl;' +
+    'background:radial-gradient(ellipse at center, rgba(235,228,214,.78), rgba(235,228,214,.4) 75%);' +
+    'font-family:"IBM Plex Sans Hebrew",Arial,sans-serif;color:#1f1b17';
+  deck.innerHTML = '<div class="sl" style="width:min(78vw,1100px);opacity:0;transition:opacity .9s ease">' +
+    '<div class="tt" style="font-size:clamp(14px,1.5vw,26px);font-weight:700;color:#8a3b1f;letter-spacing:.02em;margin-bottom:2.4vh"></div>' +
+    '<div class="qq" style="display:flex;flex-direction:column;gap:2.4vh"></div>' +
+    '<div class="nn" style="margin-top:5vh;font-size:clamp(11px,.9vw,15px);color:#6f675d;direction:ltr;text-align:right"></div></div>';
+  document.body.appendChild(deck);
+  let slide = -1, slideT = null;
+  function nextSlide() {
+    if (!shown || state !== 'done' || slide >= SLIDES.length - 1) return;
+    slide++;
+    if (slide === 0) { cv.style.transition = 'opacity 3s ease, filter 2.2s ease'; cv.style.filter = 'blur(9px) brightness(1.06) saturate(.6)'; deck.style.display = 'flex'; }
+    const sl = deck.firstChild; sl.style.opacity = 0;
+    clearTimeout(slideT);
+    slideT = setTimeout(() => {
+      const [title, lines] = SLIDES[slide];
+      sl.querySelector('.tt').textContent = title;
+      const qq = sl.querySelector('.qq'); qq.replaceChildren();
+      lines.forEach((l, k) => { const d = document.createElement('div'); d.textContent = l;
+        d.style.cssText = 'font-weight:' + (k ? 400 : 700) + ';font-size:' + (k ? 'clamp(18px,2.1vw,38px)' : 'clamp(24px,3vw,54px)') + ';line-height:1.3;text-wrap:balance'; qq.append(d); });
+      sl.querySelector('.nn').textContent = (slide + 1) + ' / ' + SLIDES.length;
+      sl.style.opacity = 1;
+    }, slide === 0 ? 1400 : 500);
+  }
+  function clearSlides() { slide = -1; clearTimeout(slideT); deck.style.display = 'none'; deck.firstChild.style.opacity = 0; cv.style.filter = ''; }
+
   // keep each screen's words on top of its panel
   const pv = new T.Vector3();
   function placeScreens() {
@@ -687,6 +724,7 @@
     scrA.el.textContent = ''; scrA.el.style.opacity = 0;
     scrB.el.textContent = ''; scrB.el.style.opacity = 0;
     clearInterval(noteT); note2.textContent = ''; note2.style.display = 'none';
+    clearSlides();
   }
   function show() {
     if (shown) return;
@@ -702,6 +740,7 @@
     stopCamera();
     if (ac) { conveyorOff(0.6); muffle(false, 0.1); }
     if (built) { reset(); scrA.el.style.display = scrB.el.style.display = note2.style.display = 'none'; }
+    clearSlides();
     if (dbg) { dbg.remove(); dbg = null; debugOn = false; }
   }
 
@@ -712,7 +751,7 @@
     else if (e.code === 'KeyD') { debugOn = !debugOn; if (!debugOn && dbg) { dbg.remove(); dbg = null; } }
   });
 
-  window.Wall = { show, hide, insert, get shown() { return shown; }, get state() { return state; },
+  window.Wall = { show, hide, insert, next: nextSlide, get shown() { return shown; }, get state() { return state; },
     // for testing: run the clock forward without drawing every frame, then draw once
     _sim(ms) { cancelAnimationFrame(raf); if (vt == null) { vt = performance.now(); introT0 = Math.min(introT0, vt); } for (let k = 0; k < ms; k += 16) { vt += 16; tick(vt, 0.016); } draw(); },
     _cam() { return { L: lastL | 0, S: +lastS.toFixed(1), C: +lastC.toFixed(2), G: +lastG.toFixed(1), base: base | 0, baseG: +(baseG || 0).toFixed(1), since: coveredSince ? 1 : 0, live: !!video }; },

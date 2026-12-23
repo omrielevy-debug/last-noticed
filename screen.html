@@ -398,6 +398,7 @@
   addEventListener('dblclick', toggleFull);
   // Enter, or one tap on a phone or tablet: after the name the table, then the wall
   function advance() {
+    if (window.Wall && Wall.shown) { Wall.next(); return; }   // at the very end: the slides
     if (tableShown && window.Wall && !Wall.shown) {   // second: the wall
       tableEl.classList.remove('on'); document.body.classList.add('wall'); Wall.show(); return;
     }
