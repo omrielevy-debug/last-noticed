@@ -419,7 +419,7 @@
     if (slide === 0) {
       cv.style.transition = 'opacity 3s ease, filter 2.2s ease'; cv.style.filter = 'blur(9px) brightness(1.06) saturate(.6)'; deck.style.display = 'flex';
       note2.style.opacity = 0; scrA.el.style.opacity = scrB.el.style.opacity = 0;   // the words on the wall step back for the slides
-      conveyorOff(2.5);                                                             // and the machine falls quiet
+      conveyorOff(2); hush(true);                                                   // and the machine falls quiet, all of it
     }
     const sl = deck.firstChild; sl.style.opacity = 0;
     clearTimeout(slideT);
@@ -541,6 +541,12 @@
     convBus.gain.cancelScheduledValues(t); convBus.gain.setTargetAtTime(0, t, fade / 3);
     motor.frequency.cancelScheduledValues(t); motor.frequency.setValueAtTime(motor.frequency.value, t); motor.frequency.linearRampToValueAtTime(18, t + fade);
     setTimeout(() => { clearInterval(clickT); clickT = null; }, fade * 1000);
+  }
+  function hush(on) {              // all sound down (for the slides), or back up
+    if (!ac) return;
+    const t = ac.currentTime;
+    master.gain.cancelScheduledValues(t); master.gain.setValueAtTime(master.gain.value, t);
+    master.gain.linearRampToValueAtTime(on ? 0 : 0.9, t + (on ? 2 : 0.05));
   }
   function muffle(open, dur) {     // heard through an open door, or through the wall
     if (!ac) return;
@@ -750,7 +756,7 @@
     scrA.el.textContent = ''; scrA.el.style.opacity = 0;
     scrB.el.textContent = ''; scrB.el.style.opacity = 0;
     clearInterval(noteT); note2.textContent = ''; note2.style.display = 'none'; note2.style.opacity = .88;
-    clearSlides();
+    clearSlides(); hush(false);
   }
   function show() {
     if (shown) return;
@@ -781,5 +787,6 @@
     // for testing: run the clock forward without drawing every frame, then draw once
     _sim(ms) { cancelAnimationFrame(raf); if (vt == null) { vt = performance.now(); introT0 = Math.min(introT0, vt); } for (let k = 0; k < ms; k += 16) { vt += 16; tick(vt, 0.016); } draw(); },
     _cam() { return { L: lastL | 0, S: +lastS.toFixed(1), C: +lastC.toFixed(2), G: +lastG.toFixed(1), base: base | 0, baseG: +(baseG || 0).toFixed(1), since: coveredSince ? 1 : 0, live: !!video }; },
+    _gain() { return ac ? +master.gain.value.toFixed(3) : null; },
     _peek() { return { state, cam: cam.position.toArray().map(v => +v.toFixed(2)), a: shirtA && shirtA.position.toArray().map(v => +v.toFixed(2)), dark: +post.uniforms.dark.value.toFixed(2) }; } };
 })();
