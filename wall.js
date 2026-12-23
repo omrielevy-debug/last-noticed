@@ -62,12 +62,12 @@
   }
   // a small screen on the wall; its words are drawn by the page on top, so they stay crisp
   function screenPanel(x, y) {   // small and upright, like the device in the sketches
-    const m = box(scene, 0.1, 0.16, 0.016, x, y, 0.008, grey(0x3b3a38));
+    const m = box(scene, 0.06, 0.1, 0.012, x, y, 0.006, grey(0x3b3a38));   // the size of a light switch
     const el = document.createElement('div');
     el.style.cssText = 'position:fixed;z-index:6;display:none;align-items:center;justify-content:center;text-align:center;direction:rtl;' +
       'font-family:"IBM Plex Sans Hebrew",Arial,sans-serif;font-weight:700;color:#efe9dc;line-height:1.1;pointer-events:none;opacity:0;transition:opacity .4s;overflow:hidden;box-sizing:border-box;padding:0 4%';
     document.body.appendChild(el);
-    return { m, el, w: 0.085, h: 0.14 };
+    return { m, el, w: 0.05, h: 0.085 };
   }
   function say(s, text) {
     s.el.style.opacity = 0;
@@ -214,7 +214,7 @@
     const plaster = grey(0xeeeeee), inside = grey(0x9a9a9a);
     // ---- the living-room wall, and the tunnel behind it with a belt running away from us
     doorA = hatchWall(0, 0, plaster, inside, { l: 1.25, r: 1.8, b: -FLOOR, t: CEIL });
-    scrA = screenPanel(0.38, 0.0);
+    scrA = screenPanel(0.34, 0.0);
     livingRoom(plaster);
     const tunnel = new T.Mesh(new T.BoxGeometry(0.72, 0.62, BELT_LEN + 0.6), new T.MeshLambertMaterial({ color: lin(0x8a8a8a), side: T.BackSide }));
     tunnel.position.set(0, 0, -DEPTH - (BELT_LEN + 0.6) / 2); tunnel.receiveShadow = true; scene.add(tunnel);
@@ -235,7 +235,7 @@
 
     // ---- the other room: a wardrobe, a small door beside it, a bench with clothes waiting in a row
     doorB = hatchWall(HB.x, HB.y, plaster, inside);
-    scrB = screenPanel(HB.x + 0.38, HB.y);
+    scrB = screenPanel(HB.x + 0.34, HB.y);
     const back = new T.Mesh(new T.BoxGeometry(0.7, 0.62, 0.5), new T.MeshLambertMaterial({ color: lin(0x6a6a6a), side: T.BackSide }));
     back.position.set(HB.x, HB.y, -DEPTH - 0.25); scene.add(back);
     box(scene, 12, 0.02, 6, ROOM.x, -1.21, 2.5, grey(0xf2f2f2));                 // floor
