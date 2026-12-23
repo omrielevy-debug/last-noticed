@@ -47,6 +47,8 @@
            font-size: clamp(24px, 3.4vw, 56px); font-weight: 700; }
   #status { position: fixed; right: 3vw; bottom: 3vh; font-size: 12px; color: var(--muted); }
   #qr-src { display: none; }
+  header, #after, #status { transition: opacity 2.5s; }
+  body.wall header, body.wall #after, body.wall #status, body.wall #hint { opacity: 0; }
 </style>
 </head>
 <body>
@@ -59,6 +61,8 @@
 <div id="qr-src"></div>
 <script src="qrcode.min.js"></script>
 <script src="shared.js"></script>
+<script src="three.min.js"></script>
+<script src="wall.js"></script>
 <script>
 (function () {
   const cv = document.getElementById('c'), ctx = cv.getContext('2d');
@@ -88,6 +92,7 @@
   let decoy = null;                                    // the object the grey grains pretend to be
   let revealed = false, revealDone = false, leader = null;
   const afterEl = document.getElementById('after');
+  let q8Done = false;                                  // the question-8 line has finished typing
   const needed = () => Math.max(1, Math.ceil(EXPECT * 2 / 3));   // "most of the room" at question 3
 
   // ---- the particles: one grain per cell of the final picture ----
@@ -237,14 +242,20 @@
   async function poll() {
     if (DEMO) return;
     if (!window.API_URL) { statusEl.textContent = 'מצב בדיקה: עוד לא חובר מקום לשמירת התשובות'; return; }
+    const asked = since;   // a reset (R) while this question is out makes its answer stale
+    const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+    const killer = ctl && setTimeout(() => ctl.abort(), 12000);
     try {
-      const r = await fetch(API_URL + (API_URL.includes('?') ? '&' : '?') + 'since=' + since, { cache: 'no-store' });
+      const r = await fetch(API_URL + (API_URL.includes('?') ? '&' : '?') + 'since=' + since, { cache: 'no-store', signal: ctl && ctl.signal });
       const j = await r.json();
+      if (asked !== since) return;
       total = j.total || 0; reached = j.reached || 0; taps = j.taps || 0; counts = j.counts || {}; statusEl.textContent = '';
       update();
     } catch (e) { statusEl.textContent = 'אין חיבור לתשובות כרגע'; }
+    finally { clearTimeout(killer); }
   }
-  setInterval(poll, 2500); poll();
+  // ask again only after the last answer came back, so slow answers never pile up on the sheet
+  (async function loop() { await poll(); setTimeout(loop, 2000); })();
 
   // demo: ?demo walks a class of nine through it
   if (DEMO) {
@@ -318,16 +329,20 @@
       const now = performance.now();
       if (looseAt == null) loosen(now);
       if (completeAt == null) completeAt = now;
-    } else if (e.code === 'Enter' || e.code === 'NumpadEnter' || e.key === 'Enter') {                       // after the name: the test turns on the room
-      if (!revealed || afterAt != null) return;
+    } else if (e.code === 'Enter' || e.code === 'NumpadEnter' || e.key === 'Enter') {
+      if (q8Done && window.Wall && !Wall.shown) {   // second Enter: the wall
+        document.body.classList.add('wall'); Wall.show(); return;
+      }
+      if (!revealed || afterAt != null) return;     // first Enter, after the name: the test turns on the room
       afterAt = performance.now();
       revealEl.classList.add('fade');
-      setTimeout(() => typeOut(afterEl, 'שמתם לב ששאלה 8 הייתה שונה?', 110), FADE_MS);
+      setTimeout(() => typeOut(afterEl, 'שמתם לב ששאלה 8 הייתה שונה?', 110, () => { q8Done = true; }), FADE_MS);
     } else if (e.code === 'KeyR') {          // a new round: the code draws itself back
       since = Date.now(); store.set('ln-since', String(since));
       total = 0; reached = 0; taps = 0; counts = {}; leader = null; decoy = null; revealed = false; revealDone = false;
       looseAt = completeAt = wholeAt = breakAt = afterAt = null; puffed = 0;
       clearInterval(typeT); revealEl.textContent = ''; revealEl.classList.remove('fade'); afterEl.textContent = '';
+      q8Done = false; if (window.Wall) Wall.hide(); document.body.classList.remove('wall');
       hintEl.classList.remove('gone'); showCount();
       lastTotal = 0; lastChange = performance.now();
       if (DEMO) ITEMS.forEach(it => counts[it.key] = [0, 0, 0, 0, 0, 0]);
@@ -337,6 +352,9 @@
     else if (e.code === 'KeyF') toggleFull();   // physical keys, so a Hebrew keyboard works too
   });
   addEventListener('dblclick', toggleFull);
+  if (/[?&]wall\b/.test(location.search) && window.Wall) {
+    q8Done = true; statusEl.textContent = 'חזרה על הקיר: Enter מציג אותו';
+  }
   function toggleFull() {
     const el = document.documentElement;
     if (!document.fullscreenElement) el.requestFullscreen && el.requestFullscreen().catch(() => {});

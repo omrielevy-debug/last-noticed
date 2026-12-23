@@ -25,26 +25,29 @@ function pings_() {
 }
 
 // A phone sends one row of answers: {clock: 0..5, siphon: 0..5, ...}
+// Pings (about 13 per phone) go straight in, with no lock: a lost ping costs nothing, and they no longer
+// queue up behind each other. Answers (one per phone) still take the lock, wait up to 30 s for it,
+// and are written even if the wait runs out, so an answer is never thrown away.
 function doPost(e) {
-  var lock = LockService.getScriptLock();
-  lock.waitLock(10000);
-  try {
-    var data = JSON.parse(e.postData.contents);
-    if (data.ping) {
-      var step = Number(data.step) || 3;   // older phones only said 'q3'
-      pings_().appendRow([Date.now(), String(data.id || '').slice(0, 40), step]);
-      return json_({ ok: true });
-    }
-    var row = [Date.now()];
-    KEYS.forEach(function (k) {
-      var v = Number(data[k]);
-      row.push(v >= 0 && v < CODES ? v : '');
-    });
-    sheet_().appendRow(row);
+  var data = JSON.parse(e.postData.contents);
+  if (data.ping) {
+    var step = Number(data.step) || 3;   // older phones only said 'q3'
+    pings_().appendRow([Date.now(), String(data.id || '').slice(0, 40), step]);
     return json_({ ok: true });
-  } finally {
-    lock.releaseLock();
   }
+  var row = [Date.now()];
+  KEYS.forEach(function (k) {
+    var v = Number(data[k]);
+    row.push(v >= 0 && v < CODES ? v : '');
+  });
+  var lock = LockService.getScriptLock();
+  var locked = lock.tryLock(30000);
+  try {
+    sheet_().appendRow(row);
+  } finally {
+    if (locked) lock.releaseLock();
+  }
+  return json_({ ok: true });
 }
 
 // The screen asks for everything since a moment: ?since=<ms>
