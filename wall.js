@@ -388,9 +388,11 @@
     noteT = setInterval(() => { k++; note2.textContent = text.slice(0, k); if (k >= text.length) clearInterval(noteT); }, 150);
   }
   // ---- after it all: the last picture blurs, and the work is told in a few slides, in Omri's own words
+  // a line starting with '!' is the pause: picked out in rust
   const SLIDES = [
     ['נקודת המוצא', ['מכונה שההצלחה שלה היא בכך שלא שמים לב אליה.', 'אני חושב על כל הפעולות הקטנות האלה כעל עבודה שבמידה מסוימת נעלמת לעין.']],
-    ['מערכת ביתית לסידור חפצים', ['בקיר יש פתח קטן וריבועי ולצידו מסך חכם. אפשר לאסוף חפצים שמפוזרים בבית ולהכניס אותם יחד לפתח, בלי למיין אותם מראש.', 'במבט על הבית כמעט לא רואים אותה.']]
+    ['החלום', ['המכונה פירקה ערימה מעורבבת לכמה קבוצות שאפשר לחזור אליהן בהמשך.', '!הבגדים לא היו מקופלים. הם פשוט המתינו לי שאטפל בהם אחר כך.', 'מתוך החלום התפתח רעיון למערכת סמויה שהיא חלק מהבית.']],
+    ['מערכת ביתית לסידור חפצים', ['בקיר יש פתח קטן וריבועי ולצידו מסך חכם. אפשר לאסוף חפצים שמפוזרים בבית ולהכניס אותם יחד לפתח, בלי למיין אותם מראש.', '!היא מאפשרת להשהות את המשך הטיפול בחפצים וליהנות בינתיים ממרחב מסודר.', 'במבט על הבית כמעט לא רואים אותה.']]
   ];
   const deck = document.createElement('div');
   deck.style.cssText = 'position:fixed;inset:0;z-index:7;display:none;align-items:center;justify-content:center;pointer-events:none;direction:rtl;' +
@@ -412,8 +414,14 @@
       const [title, lines] = SLIDES[slide];
       sl.querySelector('.tt').textContent = title;
       const qq = sl.querySelector('.qq'); qq.replaceChildren();
-      lines.forEach((l, k) => { const d = document.createElement('div'); d.textContent = l;
-        d.style.cssText = 'font-weight:' + (k ? 400 : 700) + ';font-size:' + (k ? 'clamp(18px,2.1vw,38px)' : 'clamp(24px,3vw,54px)') + ';line-height:1.3;text-wrap:balance'; qq.append(d); });
+      lines.forEach((l, k) => {
+        const d = document.createElement('div'), em = l[0] === '!';
+        d.textContent = em ? l.slice(1) : l;
+        d.style.cssText = 'line-height:1.3;text-wrap:balance;' + (k === 0 ? 'font-weight:700;font-size:clamp(24px,3vw,54px)'
+          : em ? 'font-weight:700;font-size:clamp(20px,2.4vw,44px);color:#8a3b1f;border-right:3px solid #8a3b1f;padding-right:1.2vw'
+          : 'font-weight:400;font-size:clamp(18px,2.1vw,38px)');
+        qq.append(d);
+      });
       sl.querySelector('.nn').textContent = (slide + 1) + ' / ' + SLIDES.length;
       sl.style.opacity = 1;
     }, slide === 0 ? 1400 : 500);
