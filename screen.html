@@ -43,12 +43,33 @@
   }
   #reveal small { display: block; font-size: 0.5em; font-weight: 400; color: var(--rust); margin-top: 0.6em; }
   #reveal.fade { transition: opacity 2.5s; opacity: 0; }
+  canvas#c { transition: opacity 2.5s; }
+  body.table canvas#c { opacity: 0; }
   #after { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); text-align: center; white-space: nowrap;
            font-size: clamp(24px, 3.4vw, 56px); font-weight: 700; }
   #status { position: fixed; right: 3vw; bottom: 3vh; font-size: 12px; color: var(--muted); }
   #qr-src { display: none; }
   header, #after, #status { transition: opacity 2.5s; }
   body.wall header, body.wall #after, body.wall #status, body.wall #hint { opacity: 0; }
+  /* after the reveal: every object with its weighted attention score, least noticed first */
+  #table { position: fixed; left: 3vw; right: 3vw; top: 11vh; bottom: 4vh; display: none; flex-direction: column; gap: 2.2vh; }
+  #table.on { display: flex; }
+  #table h2 { font-size: clamp(18px, 2.2vw, 36px); font-weight: 700; }
+  #table h2 small { display: block; font-size: 0.5em; font-weight: 400; color: var(--muted); margin-top: 0.4em; }
+  #table .grid { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(6, 1fr); grid-template-rows: repeat(2, 1fr); gap: 2vh 1.4vw; }
+  .cell { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 0.7vh; opacity: 0; transform: translateY(8px); transition: opacity .6s, transform .6s; }
+  .cell.in { opacity: 1; transform: none; }
+  .cell .ph { position: relative; flex: 1; min-height: 0; border: 1px solid var(--ink); overflow: hidden; }
+  .cell .ph img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: grayscale(1) sepia(.25) contrast(1.05); mix-blend-mode: multiply; }
+  .cell.top .ph { outline: 3px solid var(--rust); outline-offset: 3px; }
+  .cell .row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5vw; }
+  .cell .nm { font-size: clamp(11px, 1vw, 17px); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cell .pc { font-size: clamp(16px, 1.9vw, 32px); font-weight: 700; font-variant-numeric: tabular-nums; direction: ltr; }
+  .cell.top .pc { color: var(--rust); }
+  .cell .na { font-size: clamp(10px, .85vw, 14px); color: var(--muted); }
+  .cell .bar { height: 1.1vh; border: 1px solid var(--ink); position: relative; overflow: hidden; }
+  .cell .bar i { position: absolute; top: 0; bottom: 0; right: 0; width: 0; transition: width 1.4s cubic-bezier(.3,.8,.3,1);
+                 background: repeating-linear-gradient(-55deg, var(--ink) 0 1.5px, transparent 1.5px 4px); }
 </style>
 </head>
 <body>
@@ -57,6 +78,7 @@
 <div id="hint">סרקו כדי לענות</div>
 <div id="reveal" aria-live="polite"></div>
 <div id="after" aria-live="polite"></div>
+<div id="table" aria-live="polite"><h2>ציון תשומת לב<small>100: כולם שמו לב היום · 0: כולם שמו לב רק כשהתקלקל</small></h2><div class="grid"></div></div>
 <div id="status"></div>
 <div id="qr-src"></div>
 <script src="qrcode.min.js"></script>
@@ -91,8 +113,8 @@
   const FORM_MS = 5000, HOLD_MS = 5000, BURST_MS = 3000, STREAM_MS = 9000, FADE_MS = 2500;
   let decoy = null;                                    // the object the grey grains pretend to be
   let revealed = false, revealDone = false, leader = null;
-  const afterEl = document.getElementById('after');
-  let q8Done = false;                                  // the question-8 line has finished typing
+  const afterEl = document.getElementById('after'), tableEl = document.getElementById('table');
+  let tableShown = false;                              // first Enter after the name: the table; second: the wall
   const needed = () => Math.max(1, Math.ceil(EXPECT * 2 / 3));   // "most of the room" at question 3
 
   // ---- the particles: one grain per cell of the final picture ----
@@ -300,10 +322,37 @@
     // the ending starts when 80% of the room has finished (or Space)
     if (completeAt == null && looseAt != null && leader && total >= Math.ceil(EXPECT * START_SHARE)) completeAt = now;
     if (revealDone) writeReveal();   // late answers still move the percentage
+    if (tableEl.classList.contains('on')) fillTable(false);
   }
 
-  function showCount() { nEl.textContent = total + ' / ' + EXPECT; }
+  function showCount() { nEl.textContent = total; }
   function loosen(now) { looseAt = now; hintEl.classList.add('gone'); }
+
+  // ---- the table: every object, its weighted attention score (100 = noticed today, 0 = only when it broke) ----
+  function attention(key) { const s = scoreOf(key); return s == null ? null : Math.round((1 - s) * 100); }
+  function showTable() { tableEl.classList.add('on'); fillTable(true); }
+  function fillTable(fresh) {
+    const rows = ITEMS.map(it => ({ it, a: attention(it.key) }))
+      .sort((x, y) => (x.a == null) - (y.a == null) || ((x.a || 0) - (y.a || 0)));
+    const grid = tableEl.querySelector('.grid');
+    if (fresh) grid.replaceChildren();
+    rows.forEach(({ it, a }, k) => {
+      let cell = grid.querySelector('[data-k="' + it.key + '"]');
+      if (!cell) {
+        cell = document.createElement('div'); cell.className = 'cell'; cell.dataset.k = it.key;
+        cell.innerHTML = '<div class="ph"><img alt=""></div><div class="row"><span class="nm"></span><span class="pc"></span></div><div class="bar"><i></i></div>';
+        cell.querySelector('img').src = 'img/' + it.key + '.jpg';
+        cell.querySelector('.nm').textContent = it.name;
+        grid.append(cell);
+        setTimeout(() => cell.classList.add('in'), 140 * k);
+      }
+      grid.append(cell);   // keeps the order, least noticed first
+      cell.classList.toggle('top', it.key === leader);
+      const pc = cell.querySelector('.pc'), bar = cell.querySelector('.bar i');
+      if (a == null) { pc.innerHTML = '<span class="na">לרוב אין</span>'; bar.style.width = '0'; }
+      else { pc.textContent = a + '%'; setTimeout(() => bar.style.width = a + '%', fresh ? 140 * k + 300 : 0); }
+    });
+  }
 
   // ---- the name types itself when the object is whole ----
   let typeT = null;
@@ -330,19 +379,20 @@
       if (looseAt == null) loosen(now);
       if (completeAt == null) completeAt = now;
     } else if (e.code === 'Enter' || e.code === 'NumpadEnter' || e.key === 'Enter') {
-      if (q8Done && window.Wall && !Wall.shown) {   // second Enter: the wall
-        document.body.classList.add('wall'); Wall.show(); return;
+      if (tableShown && window.Wall && !Wall.shown) {   // second Enter: the wall
+        tableEl.classList.remove('on'); document.body.classList.add('wall'); Wall.show(); return;
       }
-      if (!revealed || afterAt != null) return;     // first Enter, after the name: the test turns on the room
-      afterAt = performance.now();
-      revealEl.classList.add('fade');
-      setTimeout(() => typeOut(afterEl, 'שמתם לב ששאלה 8 הייתה שונה?', 110, () => { q8Done = true; }), FADE_MS);
+      if (!revealed || afterAt != null) return;         // first Enter, after the name: the table
+      afterAt = performance.now(); tableShown = true;
+      revealEl.classList.add('fade'); document.body.classList.add('table');
+      setTimeout(showTable, FADE_MS * 0.6);
     } else if (e.code === 'KeyR') {          // a new round: the code draws itself back
       since = Date.now(); store.set('ln-since', String(since));
       total = 0; reached = 0; taps = 0; counts = {}; leader = null; decoy = null; revealed = false; revealDone = false;
       looseAt = completeAt = wholeAt = breakAt = afterAt = null; puffed = 0;
       clearInterval(typeT); revealEl.textContent = ''; revealEl.classList.remove('fade'); afterEl.textContent = '';
-      q8Done = false; if (window.Wall) Wall.hide(); document.body.classList.remove('wall');
+      tableShown = false; tableEl.classList.remove('on'); document.body.classList.remove('table');
+      if (window.Wall) Wall.hide(); document.body.classList.remove('wall');
       hintEl.classList.remove('gone'); showCount();
       lastTotal = 0; lastChange = performance.now();
       if (DEMO) ITEMS.forEach(it => counts[it.key] = [0, 0, 0, 0, 0, 0]);
@@ -353,7 +403,7 @@
   });
   addEventListener('dblclick', toggleFull);
   if (/[?&]wall\b/.test(location.search) && window.Wall) {
-    q8Done = true; statusEl.textContent = 'חזרה על הקיר: Enter מציג אותו';
+    tableShown = true; statusEl.textContent = 'חזרה על הקיר: Enter מציג אותו';
   }
   function toggleFull() {
     const el = document.documentElement;
