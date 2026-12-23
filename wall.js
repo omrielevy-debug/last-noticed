@@ -5,6 +5,8 @@
 // it a row of clothes waiting, not folded. A small door opens, the shirt comes out as crumpled as it went
 // in, joins the row, and the screen says "לטיפולך". The belt can still be heard behind the wall, until S.
 //
+// It opens in the living room from the sketch and moves slowly to the door; then an open hand held close to
+// the laptop's camera (or the camera covered) starts it.
 // Keys while the wall is up:  O = put the shirt in by hand (if the camera fails)
 //                             S = stop the conveyor sound      D = camera debug
 // Nothing from the camera is kept or sent: it is shrunk to 32x24 pixels and only its brightness is read.
@@ -17,6 +19,7 @@
 
   // ---------------------------------------------------------------- dimensions (metres)
   const HOLE = 0.5, H2 = HOLE / 2, FACE = 0.02, POCKET = 0.06, DEPTH = 0.15;
+  const FLOOR = -1.2, CEIL = 1.5;                       // the living room: the door sits 1.2 m above the floor
   const BELT_Y = -0.19, BELT_W = 0.4, BELT_LEN = 7.5, BELT_SPEED = 0.3;
   const ROOM = new T.Vector3(30, 0, 0);                  // the second room stands apart; we reach it in the dark
   const HB = new T.Vector3(ROOM.x + 0.15, -0.12, 0);     // its small door
@@ -40,17 +43,21 @@
     const m = new T.Mesh(new T.BoxGeometry(w, h, d), mat);
     m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; parent.add(m); return m;
   }
-  // a wall with a square opening at (cx, cy), its face at z = 0, and a pocket on the left for a sliding door
-  function hatchWall(cx, cy, mat, inside) {
+  // a box given by its ranges
+  function span(parent, x0, x1, y0, y1, z0, z1, mat) { return box(parent, x1 - x0, y1 - y0, z1 - z0, (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, mat); }
+  // a wall with a square opening at (cx, cy), its face at z = 0, and a pocket on the left for a sliding door.
+  // e: how far the wall reaches from the opening's centre, left, right, down, up.
+  function hatchWall(cx, cy, mat, inside, e) {
+    e = e || { l: 4, r: 4, b: 2.5, t: 2.5 };
     const g = new T.Group(); g.position.set(cx, cy, 0); scene.add(g);
-    box(g, 8, 2.5 - H2, FACE, 0, (2.5 + H2) / 2, -FACE / 2, mat);
-    box(g, 8, 2.5 - H2, FACE, 0, -(2.5 + H2) / 2, -FACE / 2, mat);
-    box(g, 4 - H2, HOLE + 0.01, FACE, -(4 + H2) / 2, 0, -FACE / 2, mat);   // a little taller, so no hairline shows at the seams
-    box(g, 4 - H2, HOLE + 0.01, FACE, (4 + H2) / 2, 0, -FACE / 2, mat);
-    box(g, 8, 2.5 - H2, DEPTH - FACE, 0, (2.5 + H2) / 2, -(FACE + DEPTH) / 2, inside);
-    box(g, 8, 2.5 - H2, DEPTH - FACE, 0, -(2.5 + H2) / 2, -(FACE + DEPTH) / 2, inside);
-    box(g, 4 - H2, HOLE, DEPTH - FACE, (4 + H2) / 2, 0, -(FACE + DEPTH) / 2, inside);
-    box(g, 4 - H2, HOLE, DEPTH - POCKET, -(4 + H2) / 2, 0, -(POCKET + DEPTH) / 2, inside);
+    span(g, -e.l, e.r, H2, e.t, -FACE, 0, mat);
+    span(g, -e.l, e.r, -e.b, -H2, -FACE, 0, mat);
+    span(g, -e.l, -H2, -H2 - 0.005, H2 + 0.005, -FACE, 0, mat);   // a little taller, so no hairline shows at the seams
+    span(g, H2, e.r, -H2 - 0.005, H2 + 0.005, -FACE, 0, mat);
+    span(g, -e.l, e.r, H2, e.t, -DEPTH, -FACE, inside);
+    span(g, -e.l, e.r, -e.b, -H2, -DEPTH, -FACE, inside);
+    span(g, H2, e.r, -H2, H2, -DEPTH, -FACE, inside);
+    span(g, -e.l, -H2, -H2, H2, -DEPTH, -POCKET, inside);
     return box(g, HOLE - 0.01, HOLE - 0.01, 0.03, 0, 0, -0.018, mat);   // the door, sitting 3 mm back
   }
   // a small screen on the wall; its words are drawn by the page on top, so they stay crisp
@@ -97,6 +104,104 @@
     m.castShadow = m.receiveShadow = true; return m;
   }
 
+  // ---- the living room from the sketch, simplified: TV wall, hallway, corridor with a door, dining table,
+  //      kitchen with a window, a corner of the sofa, coffee table, rug, plants
+  function plankFloor() {
+    const c = document.createElement('canvas'); c.width = c.height = 512;
+    const x = c.getContext('2d'); x.fillStyle = '#e2e2e2'; x.fillRect(0, 0, 512, 512);
+    x.fillStyle = '#9c9c9c';
+    for (let i = 0; i < 512; i += 64) { x.fillRect(i, 0, 2, 512); for (let k = 0; k < 3; k++) x.fillRect(i, (Math.random() * 512) | 0, 64, 2); }
+    const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(3, 3); return t;
+  }
+  function leafAlpha() {
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const x = c.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, 64, 64); x.fillStyle = '#fff';
+    x.beginPath(); x.ellipse(32, 32, 12, 30, 0, 0, Math.PI * 2); x.fill(); return new T.CanvasTexture(c);
+  }
+  let leafMat = null;
+  function plant(x, y, z, size, n) {   // a few thin branches with leaves
+    if (!leafMat) leafMat = new T.MeshLambertMaterial({ color: lin(0xb4b4b4), side: T.DoubleSide, alphaMap: leafAlpha(), alphaTest: 0.5 });
+    const stem = grey(0x6e6e6e), g = new T.Group(); g.position.set(x, y, z); scene.add(g);
+    for (let b = 0; b < n; b++) {
+      const a = (b / n) * Math.PI * 2 + Math.random() * 0.5, lean = 0.25 + Math.random() * 0.45, len = size * (0.7 + Math.random() * 0.5);
+      const br = new T.Group(); br.rotation.set(Math.sin(a) * lean, 0, Math.cos(a) * lean); g.add(br);
+      const st = new T.Mesh(new T.CylinderGeometry(0.004, 0.006, len, 5), stem); st.position.y = len / 2; br.add(st);
+      for (let k = 0; k < 6; k++) {
+        const lf = new T.Mesh(new T.PlaneGeometry(size * 0.12, size * 0.22), leafMat);
+        lf.position.set(0, len * (0.3 + k * 0.12), 0);
+        lf.rotation.set(0.6 * (k % 2 ? 1 : -1), Math.random() * 3, (k % 2 ? 0.9 : -0.9));
+        lf.translateY(size * 0.1); br.add(lf);
+      }
+    }
+    return g;
+  }
+  function vase(x, y, z, r, h) {
+    const v = new T.Mesh(new T.SphereGeometry(r, 16, 12), grey(0xe8e8e8)); v.scale.y = h / (2 * r);
+    v.position.set(x, y + h / 2, z); v.castShadow = v.receiveShadow = true; scene.add(v); return v;
+  }
+  function chair(x, z, face) {        // face: +1 looks toward +x, -1 toward -x
+    const w = grey(0xdedede), g = new T.Group(); g.position.set(x, FLOOR, z); g.rotation.y = face > 0 ? -Math.PI / 2 : Math.PI / 2; scene.add(g);
+    box(g, 0.44, 0.04, 0.42, 0, 0.46, 0, w);
+    [[-0.19, -0.18], [0.19, -0.18], [-0.19, 0.18], [0.19, 0.18]].forEach(([a, b]) => box(g, 0.03, 0.46, 0.03, a, 0.23, b, w));
+    box(g, 0.03, 0.42, 0.03, -0.19, 0.67, 0.19, w); box(g, 0.03, 0.42, 0.03, 0.19, 0.67, 0.19, w);
+    box(g, 0.44, 0.16, 0.025, 0, 0.8, 0.2, w);
+  }
+  function livingRoom(plaster) {
+    const wallM = grey(0xf0f0f0), wood = grey(0xe0e0e0);
+    const floor = new T.Mesh(new T.PlaneGeometry(10, 11), new T.MeshLambertMaterial({ map: plankFloor() }));
+    floor.rotation.x = -Math.PI / 2; floor.position.set(0, FLOOR, 2.8); floor.scale.set(1.15, 1.1, 1); floor.receiveShadow = true; scene.add(floor);
+    const ceil = new T.Mesh(new T.PlaneGeometry(10, 11), new T.MeshBasicMaterial({ color: 0xeeeeee }));
+    ceil.rotation.x = Math.PI / 2; ceil.position.set(0, CEIL, 2.8); ceil.scale.set(1.15, 1.1, 1); scene.add(ceil);
+    // the partition with the door has two short sides going back
+    span(scene, -1.27, -1.25, FLOOR, CEIL, -1.3, 0, wallM);
+    span(scene, 1.8, 1.82, FLOOR, CEIL, -1.3, 0, wallM);
+    span(scene, -1.25, 1.8, FLOOR, FLOOR + 0.07, 0, 0.012, grey(0xdadada));          // skirting
+    // left: the TV wall, nearer to us
+    span(scene, -5.2, -2.05, FLOOR, CEIL, 0.9, 1.3, wallM);
+    span(scene, -2.05, -1.27, FLOOR, CEIL, -1.4, -1.3, grey(0xd2d2d2));             // the hallway's end, in shadow
+    span(scene, -2.07, -2.05, FLOOR, CEIL, -1.4, 0.9, wallM);
+    box(scene, 1.35, 0.78, 0.05, -3.05, 0.2, 1.33, grey(0x3c3c3c));                 // the TV
+    span(scene, -4.1, -2.15, FLOOR + 0.42, FLOOR + 0.78, 1.3, 1.72, wood);           // floating console
+    span(scene, -3.5, -3.48, FLOOR + 0.44, FLOOR + 0.76, 1.3, 1.725, grey(0xcfcfcf));
+    span(scene, -2.8, -2.78, FLOOR + 0.44, FLOOR + 0.76, 1.3, 1.725, grey(0xcfcfcf));
+    vase(-2.45, FLOOR + 0.78, 1.5, 0.11, 0.22); plant(-2.45, FLOOR + 0.98, 1.5, 0.5, 7);
+    span(scene, -3.9, -3.5, FLOOR + 0.78, FLOOR + 0.84, 1.4, 1.65, grey(0xd6d6d6));  // books on the console
+    // right of the partition: a corridor to a door
+    span(scene, 1.82, 2.7, FLOOR, CEIL, -2.6, -2.55, wallM);
+    span(scene, 2.05, 2.5, FLOOR, FLOOR + 2.05, -2.55, -2.53, grey(0xc2c2c2));       // the door at its end
+    box(scene, 0.06, 0.015, 0.03, 2.12, FLOOR + 1.0, -2.51, grey(0x666666));
+    span(scene, 2.7, 4.2, FLOOR, CEIL, -1.3, -0.6, wallM);                           // tall cupboards
+    // the kitchen along the right wall, with a window
+    span(scene, 4.2, 4.25, FLOOR, CEIL, -1.3, 7, wallM);
+    span(scene, 3.55, 4.2, FLOOR, FLOOR + 0.88, -0.6, 3.4, wood);
+    span(scene, 3.5, 4.2, FLOOR + 0.88, FLOOR + 0.92, -0.6, 3.45, grey(0xf2f2f2));
+    for (let z = -0.6; z < 3.4; z += 0.6) span(scene, 3.548, 3.552, FLOOR + 0.05, FLOOR + 0.85, z - 0.003, z + 0.003, grey(0xb8b8b8));
+    const win = new T.Mesh(new T.PlaneGeometry(1.5, 0.95), new T.MeshBasicMaterial({ color: 0xffffff }));
+    win.rotation.y = -Math.PI / 2; win.position.set(4.19, 0.35, 1.8); scene.add(win);
+    span(scene, 4.1, 4.19, -0.14, -0.1, 1.05, 2.55, grey(0xcfcfcf)); span(scene, 4.1, 4.19, 0.8, 0.84, 1.05, 2.55, grey(0xcfcfcf));
+    span(scene, 4.1, 4.19, -0.14, 0.84, 1.03, 1.07, grey(0xcfcfcf)); span(scene, 4.1, 4.19, -0.14, 0.84, 2.53, 2.57, grey(0xcfcfcf));
+    const tap = new T.Mesh(new T.TorusGeometry(0.07, 0.008, 6, 12, Math.PI), grey(0x8a8a8a)); tap.position.set(3.95, FLOOR + 1.0, 1.9); tap.rotation.y = Math.PI / 2; scene.add(tap);
+    vase(3.85, FLOOR + 0.92, 0.6, 0.06, 0.2); plant(3.85, FLOOR + 1.1, 0.6, 0.45, 6);
+    // the dining table and its chairs
+    span(scene, 1.55, 2.45, FLOOR + 0.72, FLOOR + 0.76, 1.3, 3.5, wood);
+    [[1.62, 1.38], [2.38, 1.38], [1.62, 3.42], [2.38, 3.42]].forEach(([a, b]) => span(scene, a - 0.025, a + 0.025, FLOOR, FLOOR + 0.72, b - 0.025, b + 0.025, wood));
+    [1.75, 2.4, 3.05].forEach(z => { chair(1.3, z, 1); chair(2.7, z, -1); });
+    const bowl = new T.Mesh(new T.SphereGeometry(0.16, 16, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), grey(0xe6e6e6));
+    bowl.position.set(2.0, FLOOR + 0.84, 2.3); bowl.castShadow = true; scene.add(bowl);
+    for (let k = 0; k < 5; k++) { const f = new T.Mesh(new T.SphereGeometry(0.045, 10, 8), grey(0xcacaca)); f.position.set(2.0 + Math.cos(k * 1.3) * 0.07, FLOOR + 0.84, 2.3 + Math.sin(k * 1.3) * 0.07); f.castShadow = true; scene.add(f); }
+    // near us: a corner of the sofa with a throw, the coffee table, a rug
+    span(scene, -3.2, -1.7, FLOOR, FLOOR + 0.42, 4.4, 6.2, grey(0xd8d8d8));
+    span(scene, -1.95, -1.7, FLOOR, FLOOR + 0.72, 4.4, 6.2, grey(0xd2d2d2));
+    const thr = cloth(cutout([[20, 20], [236, 30], [240, 236], [16, 230]], false), 0xc4c4c4, 0.7, 5);
+    thr.position.set(-1.9, FLOOR + 0.62, 4.85); thr.rotation.set(-Math.PI / 2 + 0.2, 0.1, 1.2); scene.add(thr);
+    span(scene, -1.2, 1.0, FLOOR, FLOOR + 0.008, 3.9, 5.6, grey(0xcccccc));           // rug
+    span(scene, -0.9, 0.3, FLOOR + 0.38, FLOOR + 0.42, 4.2, 5.0, wood);              // coffee table
+    [[-0.86, 4.24], [0.26, 4.24], [-0.86, 4.96], [0.26, 4.96]].forEach(([a, b]) => span(scene, a - 0.02, a + 0.02, FLOOR, FLOOR + 0.38, b - 0.02, b + 0.02, wood));
+    span(scene, -0.55, -0.15, FLOOR + 0.42, FLOOR + 0.47, 4.45, 4.75, grey(0xd8d8d8));
+    span(scene, -0.52, -0.18, FLOOR + 0.47, FLOOR + 0.51, 4.47, 4.73, grey(0xe6e6e6));
+    vase(-0.35, FLOOR + 0.51, 4.6, 0.06, 0.12); plant(-0.35, FLOOR + 0.62, 4.6, 0.3, 6);
+  }
+
   function build() {
     built = true;
     document.body.appendChild(cv);
@@ -108,8 +213,9 @@
 
     const plaster = grey(0xeeeeee), inside = grey(0x9a9a9a);
     // ---- the living-room wall, and the tunnel behind it with a belt running away from us
-    doorA = hatchWall(0, 0, plaster, inside);
+    doorA = hatchWall(0, 0, plaster, inside, { l: 1.25, r: 1.8, b: -FLOOR, t: CEIL });
     scrA = screenPanel(0.55, 0.02, 1);
+    livingRoom(plaster);
     const tunnel = new T.Mesh(new T.BoxGeometry(0.72, 0.62, BELT_LEN + 0.6), new T.MeshLambertMaterial({ color: lin(0x8a8a8a), side: T.BackSide }));
     tunnel.position.set(0, 0, -DEPTH - (BELT_LEN + 0.6) / 2); tunnel.receiveShadow = true; scene.add(tunnel);
     const bc = document.createElement('canvas'); bc.width = 64; bc.height = 256;
@@ -154,7 +260,7 @@
     scene.add(new T.HemisphereLight(0xffffff, 0xbdbdbd, 0.55));
     sun = new T.DirectionalLight(0xffffff, 0.75);
     sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0005;
-    Object.assign(sun.shadow.camera, { left: -2.2, right: 2.2, top: 1.8, bottom: -1.8, near: 0.5, far: 9 });
+    Object.assign(sun.shadow.camera, { left: -5, right: 5, top: 4.5, bottom: -4.5, near: 0.5, far: 16 });
     scene.add(sun, sun.target);
     aimSun(0);
 
@@ -181,7 +287,7 @@
   }
   function aimSun(room) {
     const ox = room ? ROOM.x : 0;
-    sun.position.set(ox + (room ? 1.6 : -1.4), 2.8, 2.6); sun.target.position.set(ox, -0.3, 0);
+    sun.position.set(ox + (room ? 1.6 : -1.4) * 2, 5.6, 5.2); sun.target.position.set(ox, -0.3, room ? 0 : 1.5);
   }
   function size() {
     if (!renderer) return;
@@ -190,7 +296,14 @@
     rtColor.setSize(w, h); rtNormal.setSize(w, h);
     post.uniforms.res.value.set(w, h); post.uniforms.dpr.value = renderer.getPixelRatio();
     cam.aspect = innerWidth / innerHeight;
-    cam.fov = cam.aspect >= 16 / 9 ? 34 : 2 * Math.atan(Math.tan(17 * Math.PI / 180) * (16 / 9) / cam.aspect) * 180 / Math.PI;
+    lens(lensNow);
+  }
+  // a lens given as its vertical angle on a 16:9 screen; narrower screens see the same width
+  let lensNow = 34;
+  function lens(deg) {
+    lensNow = deg;
+    const half = deg / 2 * Math.PI / 180;
+    cam.fov = cam.aspect >= 16 / 9 ? deg : 2 * Math.atan(Math.tan(half) * (16 / 9) / cam.aspect) * 180 / Math.PI;
     cam.updateProjectionMatrix();
   }
 
@@ -384,6 +497,9 @@
                dark: 12200, black: 13700, room: 15700, lit: 17200, doorB: 17800, out: 19300, rests: 20500, done: 21300, closeB: 23000 };
   const SINK = 350, SLIDE = 1100;
   const camA = { p: new T.Vector3(0, 0.42, 1.95), l: new T.Vector3(0, -0.03, 0) };
+  const camRoom = { p: new T.Vector3(0.35, 0.1, 6.3), l: new T.Vector3(0.3, -0.12, 0), lens: 58 };   // the sketch's view
+  const INTRO = 7500, INTRO_HOLD = 1500;   // a moment on the room, then a slow move to the door
+  let introT0 = 0;
   const camB = { p: new T.Vector3(HB.x + 0.25, 0.08, 3.45), l: new T.Vector3(HB.x + 0.25, -0.3, 0) };
   const camLook = new T.Vector3();
   function newShirt() {
@@ -405,6 +521,13 @@
   const tmpP = new T.Vector3(), tmpL = new T.Vector3(), AHEAD = new T.Vector3(0, 0, -0.35);
 
   function run(e, dt) {
+    if (state === 'intro') {
+      const f = ease((now_() - introT0 - INTRO_HOLD) / INTRO);
+      cam.position.lerpVectors(camRoom.p, camA.p, f); camLook.lerpVectors(camRoom.l, camA.l, f);
+      lens(camRoom.lens + (34 - camRoom.lens) * f); cam.lookAt(camLook);
+      if (f >= 1) { state = 'idle'; say(scrA, 'מוכן'); blip(); }
+      return;
+    }
     if (e < 0) { cam.position.copy(camA.p); cam.lookAt(camA.l); return; }
     // the living-room door: sinks a centimetre, then slides into the wall
     doorA.position.z = -0.018 - 0.022 * ease(e / SINK);
@@ -441,7 +564,7 @@
     const D = post.uniforms.dark;
     if (e >= AT.dark && e < AT.room) D.value = ease((e - AT.dark) / (AT.black - AT.dark));
     if (once('room', e)) { aimSun(1); muffle(false, 0.5); scene.remove(shirtA); shirtB = newShirt(); }
-    if (e >= AT.room) { cam.position.copy(camB.p); camLook.copy(camB.l); D.value = 1 - ease((e - AT.room) / (AT.lit - AT.room)); }
+    if (e >= AT.room) { lens(34); cam.position.copy(camB.p); camLook.copy(camB.l); D.value = 1 - ease((e - AT.room) / (AT.lit - AT.room)); }
     // its small door opens; the shirt comes out as it went in, and joins the row
     if (e >= AT.doorB) {
       const c = e - AT.doorB, cl = e - AT.closeB;
@@ -466,17 +589,17 @@
   }
 
   // ---------------------------------------------------------------- the camera: is something held over it?
-  let video = null, stream = null, probe = null, px = null, base = null, coveredSince = 0;
+  let video = null, stream = null, probe = null, px = null, base = null, coveredSince = 0, bg = null, lastC = 0, baseG = null, lastG = 0, lum = null;
   let debugOn = false, dbg = null, lastL = 0, lastS = 0;
   async function armCamera() {
     if (stream || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 320 }, height: { ideal: 240 } }, audio: false });
-      if (!shown || state !== 'idle') { stopCamera(); return; }
+      if (!shown || (state !== 'idle' && state !== 'intro')) { stopCamera(); return; }
       video = document.createElement('video'); video.muted = true; video.playsInline = true; video.srcObject = stream;
       await video.play();
       probe = document.createElement('canvas'); probe.width = 32; probe.height = 24;
-      px = probe.getContext('2d', { willReadFrequently: true }); base = null; coveredSince = 0;
+      px = probe.getContext('2d', { willReadFrequently: true }); base = null; bg = null; baseG = null; coveredSince = 0;
     } catch (e) { stream = null; note('המצלמה לא זמינה: O מכניס ידנית'); }
   }
   function stopCamera() { if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; video = null; px = null; }
@@ -484,15 +607,28 @@
     if (!video || !px || video.readyState < 2) return;
     px.drawImage(video, 0, 0, 32, 24);
     const d = px.getImageData(0, 0, 32, 24).data;
-    let sum = 0, sq = 0;
-    for (let k = 0; k < d.length; k += 4) { const l = d[k] * 0.3 + d[k + 1] * 0.59 + d[k + 2] * 0.11; sum += l; sq += l * l; }
-    const n = d.length / 4, L = sum / n, S = Math.sqrt(Math.max(0, sq / n - L * L));
-    lastL = L; lastS = S;
+    const n = d.length / 4;
+    if (!lum) lum = new Float32Array(n);
+    let sum = 0, sq = 0, changed = 0, grad = 0;
+    for (let k = 0; k < n; k++) { const l = d[k * 4] * 0.3 + d[k * 4 + 1] * 0.59 + d[k * 4 + 2] * 0.11; lum[k] = l; sum += l; sq += l * l; }
+    if (!bg) bg = Float32Array.from(lum);
+    for (let k = 0; k < n; k++) {
+      if (Math.abs(lum[k] - bg[k]) > 22) changed++;
+      if (k % 32 < 31 && k + 32 < n) grad += Math.abs(lum[k + 1] - lum[k]) + Math.abs(lum[k + 32] - lum[k]);   // how sharp the picture is
+    }
+    const L = sum / n, S = Math.sqrt(Math.max(0, sq / n - L * L)), C = changed / n, G = grad / n;
+    lastL = L; lastS = S; lastC = C; lastG = G;
     if (base == null) base = L;
-    const covered = L < base * 0.45 || (S < 9 && L < base * 0.8);   // much darker than the room, or a flat colour
-    if (!covered) { base = base * 0.97 + L * 0.03; coveredSince = 0; } else if (!coveredSince) coveredSince = now;
+    if (baseG == null) baseG = G;
+    // an open hand a few cm from the lens: most of the picture changed at once, or it changed and went soft
+    // (too close to be in focus). Or the lens covered outright: dark, or one flat colour.
+    const covered = C > 0.6 || (C > 0.35 && G < baseG * 0.45) || L < base * 0.45 || (S < 9 && L < base * 0.8);
+    if (!covered) {
+      base = base * 0.97 + L * 0.03; baseG = baseG * 0.97 + G * 0.03; coveredSince = 0;
+      for (let k = 0; k < n; k++) bg[k] = bg[k] * 0.9 + lum[k] * 0.1;   // the room, slowly
+    } else if (!coveredSince) coveredSince = now;
     if (debugOn) drawDebug(covered);
-    if (coveredSince && now - coveredSince > 250 && state === 'idle') { insert(); stopCamera(); }   // one shirt per showing
+    if (coveredSince && now - coveredSince > 300 && state === 'idle') { insert(); stopCamera(); }   // one shirt per showing; only once the camera has reached the door
   }
   function drawDebug(covered) {
     if (!dbg) {
@@ -501,7 +637,7 @@
       document.body.appendChild(dbg);
     }
     if (probe && !dbg.firstChild) { probe.style.cssText = 'width:128px;height:96px;image-rendering:pixelated;display:block;margin-bottom:6px'; dbg.appendChild(probe); dbg.appendChild(document.createElement('span')); }
-    if (dbg.lastChild) dbg.lastChild.textContent = 'light ' + lastL.toFixed(0) + ' / room ' + (base || 0).toFixed(0) + '  detail ' + lastS.toFixed(1) + (covered ? '  COVERED' : '') + '  ' + state;
+    if (dbg.lastChild) dbg.lastChild.textContent = 'light ' + lastL.toFixed(0) + ' / room ' + (base || 0).toFixed(0) + '  detail ' + lastS.toFixed(1) + '  changed ' + Math.round(lastC * 100) + '%  sharp ' + lastG.toFixed(0) + '/' + (baseG || 0).toFixed(0) + (covered ? '  HAND' : '') + '  ' + state;
   }
   let noteEl = null;
   function note(text) {
@@ -515,7 +651,7 @@
     belt.v += ((belt.on ? BELT_SPEED : 0) - belt.v) * Math.min(1, dt * 1.5);
     beltTex.offset.y -= belt.v * dt * 4;
     post.uniforms.boil.value = Math.floor(now / 125) % 64;   // the lines redraw themselves 8 times a second
-    run(state === 'idle' ? -1 : now - t0, dt);
+    run(state === 'idle' || state === 'intro' ? -1 : now - t0, dt);
     watch(now);
   }
   function frame() {
@@ -528,9 +664,10 @@
     doorA.position.set(0, 0, -0.018); doorB.position.set(0, 0, -0.018);
     [shirtA, shirtB].forEach(m => m && scene.remove(m)); shirtA = shirtB = null;
     post.uniforms.dark.value = 0; aimSun(0);
-    cam.position.copy(camA.p); camLook.copy(camA.l); cam.lookAt(camLook);
+    state = 'intro'; introT0 = now_();
+    cam.position.copy(camRoom.p); camLook.copy(camRoom.l); lens(camRoom.lens); cam.lookAt(camLook);
     clearTimeout(scrA.t); clearTimeout(scrB.t);
-    scrA.el.textContent = 'מוכן'; scrA.el.style.opacity = 1;
+    scrA.el.textContent = ''; scrA.el.style.opacity = 0;
     scrB.el.textContent = ''; scrB.el.style.opacity = 0;
   }
   function show() {
@@ -552,13 +689,14 @@
 
   addEventListener('keydown', e => {
     if (!shown) return;
-    if (e.code === 'KeyO') { insert(); stopCamera(); }
+    if (e.code === 'KeyO' && state === 'idle') { insert(); stopCamera(); }
     else if (e.code === 'KeyS') conveyorOff(2.5);
     else if (e.code === 'KeyD') { debugOn = !debugOn; if (!debugOn && dbg) { dbg.remove(); dbg = null; } }
   });
 
   window.Wall = { show, hide, insert, get shown() { return shown; }, get state() { return state; },
     // for testing: run the clock forward without drawing every frame, then draw once
-    _sim(ms) { cancelAnimationFrame(raf); if (vt == null) vt = performance.now(); for (let k = 0; k < ms; k += 16) { vt += 16; tick(vt, 0.016); } draw(); },
+    _sim(ms) { cancelAnimationFrame(raf); if (vt == null) { vt = performance.now(); introT0 = Math.min(introT0, vt); } for (let k = 0; k < ms; k += 16) { vt += 16; tick(vt, 0.016); } draw(); },
+    _cam() { return { L: lastL | 0, S: +lastS.toFixed(1), C: +lastC.toFixed(2), G: +lastG.toFixed(1), base: base | 0, baseG: +(baseG || 0).toFixed(1), since: coveredSince ? 1 : 0, live: !!video }; },
     _peek() { return { state, cam: cam.position.toArray().map(v => +v.toFixed(2)), a: shirtA && shirtA.position.toArray().map(v => +v.toFixed(2)), dark: +post.uniforms.dark.value.toFixed(2) }; } };
 })();
