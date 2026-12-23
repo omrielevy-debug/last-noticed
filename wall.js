@@ -410,6 +410,7 @@
     if (slide === 0) {
       cv.style.transition = 'opacity 3s ease, filter 2.2s ease'; cv.style.filter = 'blur(9px) brightness(1.06) saturate(.6)'; deck.style.display = 'flex';
       note2.style.opacity = 0; scrA.el.style.opacity = scrB.el.style.opacity = 0;   // the words on the wall step back for the slides
+      conveyorOff(2.5);                                                             // and the machine falls quiet
     }
     const sl = deck.firstChild; sl.style.opacity = 0;
     clearTimeout(slideT);
