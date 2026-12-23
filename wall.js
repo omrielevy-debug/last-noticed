@@ -380,7 +380,7 @@
   // in the other room, as the shirt comes out: "לטיפולך" written on the wall above the little screen, big enough to read
   const note2 = document.createElement('div');
   note2.style.cssText = 'position:fixed;z-index:6;display:none;direction:rtl;white-space:nowrap;pointer-events:none;transform:translate(0,-100%);' +
-    'font-family:"IBM Plex Sans Hebrew",Arial,sans-serif;font-weight:700;font-size:clamp(22px,3.4vw,60px);color:#2a2520;opacity:.88';
+    'font-family:"IBM Plex Sans Hebrew",Arial,sans-serif;font-weight:700;font-size:clamp(22px,3.4vw,60px);color:#2a2520;opacity:.88;transition:opacity 1.2s';
   document.body.appendChild(note2);
   let noteT = null;
   function writeNote(text) {
@@ -407,7 +407,10 @@
   function nextSlide() {
     if (!shown || state !== 'done' || slide >= SLIDES.length - 1) return;
     slide++;
-    if (slide === 0) { cv.style.transition = 'opacity 3s ease, filter 2.2s ease'; cv.style.filter = 'blur(9px) brightness(1.06) saturate(.6)'; deck.style.display = 'flex'; }
+    if (slide === 0) {
+      cv.style.transition = 'opacity 3s ease, filter 2.2s ease'; cv.style.filter = 'blur(9px) brightness(1.06) saturate(.6)'; deck.style.display = 'flex';
+      note2.style.opacity = 0; scrA.el.style.opacity = scrB.el.style.opacity = 0;   // the words on the wall step back for the slides
+    }
     const sl = deck.firstChild; sl.style.opacity = 0;
     clearTimeout(slideT);
     slideT = setTimeout(() => {
@@ -727,7 +730,7 @@
     clearTimeout(scrA.t); clearTimeout(scrB.t);
     scrA.el.textContent = ''; scrA.el.style.opacity = 0;
     scrB.el.textContent = ''; scrB.el.style.opacity = 0;
-    clearInterval(noteT); note2.textContent = ''; note2.style.display = 'none';
+    clearInterval(noteT); note2.textContent = ''; note2.style.display = 'none'; note2.style.opacity = .88;
     clearSlides();
   }
   function show() {
