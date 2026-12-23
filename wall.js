@@ -61,13 +61,13 @@
     return box(g, HOLE - 0.01, HOLE - 0.01, 0.03, 0, 0, -0.018, mat);   // the door, sitting 3 mm back
   }
   // a small screen on the wall; its words are drawn by the page on top, so they stay crisp
-  function screenPanel(x, y, k) {
-    const m = box(scene, 0.32 * k, 0.17 * k, 0.016, x, y, 0.008, grey(0x3b3a38));
+  function screenPanel(x, y) {   // small and upright, like the device in the sketches
+    const m = box(scene, 0.1, 0.16, 0.016, x, y, 0.008, grey(0x3b3a38));
     const el = document.createElement('div');
     el.style.cssText = 'position:fixed;z-index:6;display:none;align-items:center;justify-content:center;text-align:center;direction:rtl;' +
       'font-family:"IBM Plex Sans Hebrew",Arial,sans-serif;font-weight:700;color:#efe9dc;line-height:1.1;pointer-events:none;opacity:0;transition:opacity .4s;overflow:hidden;box-sizing:border-box;padding:0 4%';
     document.body.appendChild(el);
-    return { m, el, w: 0.29 * k, h: 0.14 * k };
+    return { m, el, w: 0.085, h: 0.14 };
   }
   function say(s, text) {
     s.el.style.opacity = 0;
@@ -214,7 +214,7 @@
     const plaster = grey(0xeeeeee), inside = grey(0x9a9a9a);
     // ---- the living-room wall, and the tunnel behind it with a belt running away from us
     doorA = hatchWall(0, 0, plaster, inside, { l: 1.25, r: 1.8, b: -FLOOR, t: CEIL });
-    scrA = screenPanel(0.55, 0.02, 1);
+    scrA = screenPanel(0.38, 0.0);
     livingRoom(plaster);
     const tunnel = new T.Mesh(new T.BoxGeometry(0.72, 0.62, BELT_LEN + 0.6), new T.MeshLambertMaterial({ color: lin(0x8a8a8a), side: T.BackSide }));
     tunnel.position.set(0, 0, -DEPTH - (BELT_LEN + 0.6) / 2); tunnel.receiveShadow = true; scene.add(tunnel);
@@ -235,7 +235,7 @@
 
     // ---- the other room: a wardrobe, a small door beside it, a bench with clothes waiting in a row
     doorB = hatchWall(HB.x, HB.y, plaster, inside);
-    scrB = screenPanel(HB.x + 0.62, HB.y + 0.02, 1.45);
+    scrB = screenPanel(HB.x + 0.38, HB.y);
     const back = new T.Mesh(new T.BoxGeometry(0.7, 0.62, 0.5), new T.MeshLambertMaterial({ color: lin(0x6a6a6a), side: T.BackSide }));
     back.position.set(HB.x, HB.y, -DEPTH - 0.25); scene.add(back);
     box(scene, 12, 0.02, 6, ROOM.x, -1.21, 2.5, grey(0xf2f2f2));                 // floor
@@ -394,7 +394,7 @@
       if (!visible) return;
       s.el.style.left = x0 + 'px'; s.el.style.top = y0 + 'px';
       s.el.style.width = (x1 - x0) + 'px'; s.el.style.height = (y1 - y0) + 'px';
-      s.el.style.fontSize = Math.min((y1 - y0) * 0.36, (x1 - x0) * 0.13) + 'px';
+      s.el.style.fontSize = ((x1 - x0) * 0.19) + 'px';
       s.el.style.filter = 'opacity(' + (1 - post.uniforms.dark.value) + ')';
     });
   }
