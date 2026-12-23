@@ -379,13 +379,7 @@
       if (looseAt == null) loosen(now);
       if (completeAt == null) completeAt = now;
     } else if (e.code === 'Enter' || e.code === 'NumpadEnter' || e.key === 'Enter') {
-      if (tableShown && window.Wall && !Wall.shown) {   // second Enter: the wall
-        tableEl.classList.remove('on'); document.body.classList.add('wall'); Wall.show(); return;
-      }
-      if (!revealed || afterAt != null) return;         // first Enter, after the name: the table
-      afterAt = performance.now(); tableShown = true;
-      revealEl.classList.add('fade'); document.body.classList.add('table');
-      setTimeout(showTable, FADE_MS * 0.6);
+      advance();
     } else if (e.code === 'KeyR') {          // a new round: the code draws itself back
       since = Date.now(); store.set('ln-since', String(since));
       total = 0; reached = 0; taps = 0; counts = {}; leader = null; decoy = null; revealed = false; revealDone = false;
@@ -402,6 +396,23 @@
     else if (e.code === 'KeyF') toggleFull();   // physical keys, so a Hebrew keyboard works too
   });
   addEventListener('dblclick', toggleFull);
+  // Enter, or one tap on a phone or tablet: after the name the table, then the wall
+  function advance() {
+    if (tableShown && window.Wall && !Wall.shown) {   // second: the wall
+      tableEl.classList.remove('on'); document.body.classList.add('wall'); Wall.show(); return;
+    }
+    if (!revealed || afterAt != null) return;         // first, after the name: the table
+    afterAt = performance.now(); tableShown = true;
+    revealEl.classList.add('fade'); document.body.classList.add('table');
+    setTimeout(showTable, FADE_MS * 0.6);
+  }
+  // a single tap counts; two quick taps are still full screen
+  let tapT = null;
+  addEventListener('pointerup', e => {
+    if (e.pointerType !== 'touch') return;
+    if (tapT) { clearTimeout(tapT); tapT = null; return; }
+    tapT = setTimeout(() => { tapT = null; advance(); }, 320);
+  });
   if (/[?&]wall\b/.test(location.search) && window.Wall) {
     tableShown = true; statusEl.textContent = 'חזרה על הקיר: Enter מציג אותו';
   }
