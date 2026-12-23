@@ -1,7 +1,9 @@
-// The wall at the end of the test: a quiet white wall with a small square door.
-// Cover the laptop's camera with something (a shirt) and the door slides into the wall,
-// a green shirt comes through from our side, lands on a conveyor and is carried away.
-// The door closes; the conveyor keeps running behind the wall, muffled, until S.
+// The end of the test, drawn in pencil.
+// A quiet wall with a small square door and a little screen beside it. Cover the laptop's camera with a
+// shirt: the door slides into the wall, a green shirt comes through from our side and lands on a belt that
+// runs deep into the wall. We follow it into the dark. Then we are in another room: a wardrobe, and next to
+// it a row of clothes waiting, not folded. A small door opens, the shirt comes out as crumpled as it went
+// in, joins the row, and the screen says "לטיפולך". The belt can still be heard behind the wall, until S.
 //
 // Keys while the wall is up:  O = put the shirt in by hand (if the camera fails)
 //                             S = stop the conveyor sound      D = camera debug
@@ -11,141 +13,277 @@
   const T = window.THREE;
   if (!T) { window.Wall = { show() {}, hide() {}, shown: false }; return; }
   const lin = hex => new T.Color(hex).convertSRGBToLinear();
+  const grey = v => new T.MeshLambertMaterial({ color: lin(v) });
 
-  // ---------------------------------------------------------------- scene
-  const HOLE = 0.5, H2 = HOLE / 2;            // the opening, metres
-  const FACE = 0.02, POCKET = 0.06, DEPTH = 0.15;
-  const BELT_Y = -0.19, BELT_Z = -0.4, BELT_W = 0.44, BELT_SPEED = 0.2, TILT = 0.24;   // the belt leans toward us
+  // ---------------------------------------------------------------- dimensions (metres)
+  const HOLE = 0.5, H2 = HOLE / 2, FACE = 0.02, POCKET = 0.06, DEPTH = 0.15;
+  const BELT_Y = -0.19, BELT_W = 0.4, BELT_LEN = 7.5, BELT_SPEED = 0.3;
+  const ROOM = new T.Vector3(30, 0, 0);                  // the second room stands apart; we reach it in the dark
+  const HB = new T.Vector3(ROOM.x + 0.15, -0.12, 0);     // its small door
+  const TRAY = new T.Vector3(HB.x + 0.65, -0.6, 0.2), TILT = Math.PI / 4;   // a tray under the door, leaning toward us
 
-  let renderer, scene, cam, door, beltTex, shirtGeo, shirtMat, shirtDepth, built = false;
+  let renderer, scene, cam, sun, rtColor, rtNormal, post, postScene, postCam, beltTex, built = false;
+  let tray, doorA, doorB, shirtGeo, shirtMat, shirtDepth, scrA, scrB;
   const cv = document.createElement('canvas');
   cv.id = 'wall';
-  cv.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;display:block;opacity:0;transition:opacity 3s ease;pointer-events:none;z-index:5;background:#e9e6e0';
+  cv.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;display:block;opacity:0;transition:opacity 3s ease;pointer-events:none;z-index:5;background:#ebe4d6';
 
-  function noiseCanvas(w, h, base, spread, grain) {
+  function noiseCanvas(w, h, base, spread) {
     const c = document.createElement('canvas'); c.width = w; c.height = h;
     const x = c.getContext('2d'), im = x.createImageData(w, h), d = im.data;
-    for (let k = 0; k < w * h; k++) {
-      const v = base + (Math.random() - 0.5) * spread + (Math.random() < grain ? -spread : 0);
-      d[k * 4] = d[k * 4 + 1] = d[k * 4 + 2] = Math.max(0, Math.min(255, v)); d[k * 4 + 3] = 255;
-    }
+    for (let k = 0; k < w * h; k++) { const v = base + (Math.random() - 0.5) * spread; d[k * 4] = d[k * 4 + 1] = d[k * 4 + 2] = v; d[k * 4 + 3] = 255; }
     x.putImageData(im, 0, 0); return c;
   }
-  function tex(canvas, rx, ry, srgb) {
-    const t = new T.CanvasTexture(canvas);
-    t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(rx, ry);
-    if (srgb) t.encoding = T.sRGBEncoding;
-    t.anisotropy = 4; return t;
+
+  // ---------------------------------------------------------------- pieces
+  function box(parent, w, h, d, x, y, z, mat) {
+    const m = new T.Mesh(new T.BoxGeometry(w, h, d), mat);
+    m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; parent.add(m); return m;
+  }
+  // a wall with a square opening at (cx, cy), its face at z = 0, and a pocket on the left for a sliding door
+  function hatchWall(cx, cy, mat, inside) {
+    const g = new T.Group(); g.position.set(cx, cy, 0); scene.add(g);
+    box(g, 8, 2.5 - H2, FACE, 0, (2.5 + H2) / 2, -FACE / 2, mat);
+    box(g, 8, 2.5 - H2, FACE, 0, -(2.5 + H2) / 2, -FACE / 2, mat);
+    box(g, 4 - H2, HOLE + 0.01, FACE, -(4 + H2) / 2, 0, -FACE / 2, mat);   // a little taller, so no hairline shows at the seams
+    box(g, 4 - H2, HOLE + 0.01, FACE, (4 + H2) / 2, 0, -FACE / 2, mat);
+    box(g, 8, 2.5 - H2, DEPTH - FACE, 0, (2.5 + H2) / 2, -(FACE + DEPTH) / 2, inside);
+    box(g, 8, 2.5 - H2, DEPTH - FACE, 0, -(2.5 + H2) / 2, -(FACE + DEPTH) / 2, inside);
+    box(g, 4 - H2, HOLE, DEPTH - FACE, (4 + H2) / 2, 0, -(FACE + DEPTH) / 2, inside);
+    box(g, 4 - H2, HOLE, DEPTH - POCKET, -(4 + H2) / 2, 0, -(POCKET + DEPTH) / 2, inside);
+    return box(g, HOLE - 0.01, HOLE - 0.01, 0.03, 0, 0, -0.018, mat);   // the door, sitting 3 mm back
+  }
+  // a small screen on the wall; its words are drawn by the page on top, so they stay crisp
+  function screenPanel(x, y, k) {
+    const m = box(scene, 0.32 * k, 0.17 * k, 0.016, x, y, 0.008, grey(0x3b3a38));
+    const el = document.createElement('div');
+    el.style.cssText = 'position:fixed;z-index:6;display:none;align-items:center;justify-content:center;text-align:center;direction:rtl;' +
+      'font-family:"IBM Plex Sans Hebrew",Arial,sans-serif;font-weight:700;color:#efe9dc;line-height:1.1;pointer-events:none;opacity:0;transition:opacity .4s;overflow:hidden;box-sizing:border-box;padding:0 4%';
+    document.body.appendChild(el);
+    return { m, el, w: 0.29 * k, h: 0.14 * k };
+  }
+  function say(s, text) {
+    s.el.style.opacity = 0;
+    clearTimeout(s.t); s.t = setTimeout(() => { s.el.textContent = text; s.el.style.opacity = text ? 1 : 0; }, 220);
+  }
+  // a crumpled cloth; the outline of a t-shirt, sweater or trousers is cut out of it
+  function clothGeo(size, seed) {
+    const g = new T.PlaneGeometry(size, size, 48, 48), pos = g.attributes.position;
+    const h = (x, y) => Math.sin(x * 9.2 + Math.sin(y * 4.7 + seed) * 2) * Math.cos(y * 7.7 + x * 4.1 + seed);
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i) / size, y = pos.getY(i) / size;
+      let z = 0.03 * h(x, y) + 0.015 * h(x * 2.3 + 1, y * 2.1 - 2) + 0.007 * h(x * 5.1, y * 4.7);
+      z += 0.07 * Math.exp(-Math.pow((y + 0.05 - x * 0.4) / 0.09, 2));          // one big fold across the body
+      z -= 0.08 * Math.max(0, Math.abs(x) - 0.3) / 0.2 * (y > 0.12 ? 1 : 0);    // sleeves droop
+      pos.setZ(i, z * size);
+    }
+    g.computeVertexNormals(); return g;
+  }
+  function cutout(points, neck) {
+    const sc = document.createElement('canvas'); sc.width = sc.height = 256;
+    const sx = sc.getContext('2d');
+    sx.fillStyle = '#000'; sx.fillRect(0, 0, 256, 256); sx.fillStyle = '#fff';
+    sx.beginPath(); points.forEach(([x, y], i) => i ? sx.lineTo(x, y) : sx.moveTo(x, y)); sx.closePath(); sx.fill();
+    if (neck) { sx.fillStyle = '#000'; sx.beginPath(); sx.ellipse(128, 22, 26, 16, 0, 0, Math.PI); sx.fill(); }
+    return new T.CanvasTexture(sc);
+  }
+  const TEE = [[96, 22], [112, 34], [144, 34], [160, 22], [214, 46], [246, 104], [204, 122], [190, 100], [192, 238], [64, 238], [66, 100], [52, 122], [10, 104], [42, 46]];
+  const SWEATER = [[96, 22], [112, 34], [144, 34], [160, 22], [208, 40], [250, 214], [222, 224], [192, 110], [192, 238], [64, 238], [64, 110], [34, 224], [6, 214], [48, 40]];
+  const PANTS = [[70, 14], [186, 14], [204, 244], [146, 244], [128, 92], [110, 244], [52, 244]];
+  function cloth(alpha, color, size, seed) {
+    const mat = new T.MeshLambertMaterial({ color: lin(color), side: T.DoubleSide, alphaMap: alpha, alphaTest: 0.5 });
+    const m = new T.Mesh(clothGeo(size, seed), mat);
+    m.customDepthMaterial = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking, alphaMap: alpha, alphaTest: 0.5 });
+    m.castShadow = m.receiveShadow = true; return m;
   }
 
   function build() {
     built = true;
     document.body.appendChild(cv);
-    renderer = new T.WebGLRenderer({ canvas: cv, antialias: true });
+    renderer = new T.WebGLRenderer({ canvas: cv, antialias: false });
     renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
-    renderer.outputEncoding = T.sRGBEncoding;
-    renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
-    renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap;
-    scene = new T.Scene();
-    scene.background = lin(0xe9e6e0);
-    cam = new T.PerspectiveCamera(34, 16 / 9, 0.05, 20);
-    cam.position.set(0, 0.42, 1.95); cam.lookAt(0, -0.03, 0);
+    renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false;
+    scene = new T.Scene(); scene.background = new T.Color(0xffffff);
+    cam = new T.PerspectiveCamera(34, 16 / 9, 0.04, 40);
 
-    // plaster: near-white with a faint grain
-    const plaster = new T.MeshStandardMaterial({
-      color: lin(0xefece6), roughness: 0.93, metalness: 0,
-      map: tex(noiseCanvas(256, 256, 246, 10, 0.004), 6, 6, true),
-      bumpMap: tex(noiseCanvas(256, 256, 128, 60, 0), 10, 10, false), bumpScale: 0.0012
-    });
-    const inside = new T.MeshStandardMaterial({ color: lin(0xb9b4ab), roughness: 0.95 });
-    const box = (w, h, d, x, y, z, mat) => {
-      const m = new T.Mesh(new T.BoxGeometry(w, h, d), mat);
-      m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; scene.add(m); return m;
-    };
-    // the face of the wall, a thin skin around the opening
-    box(8, 2.5 - H2, FACE, 0, (2.5 + H2) / 2, -FACE / 2, plaster);
-    box(8, 2.5 - H2, FACE, 0, -(2.5 + H2) / 2, -FACE / 2, plaster);
-    box(4 - H2, HOLE, FACE, -(4 + H2) / 2, 0, -FACE / 2, plaster);
-    box(4 - H2, HOLE, FACE, (4 + H2) / 2, 0, -FACE / 2, plaster);
-    // behind the face: the body of the wall. On the left a slot is left open, the pocket the door slides into.
-    box(8, 2.5 - H2, DEPTH - FACE, 0, (2.5 + H2) / 2, -(FACE + DEPTH) / 2, inside);
-    box(8, 2.5 - H2, DEPTH - FACE, 0, -(2.5 + H2) / 2, -(FACE + DEPTH) / 2, inside);
-    box(4 - H2, HOLE, DEPTH - FACE, (4 + H2) / 2, 0, -(FACE + DEPTH) / 2, inside);
-    box(4 - H2, HOLE, DEPTH - POCKET, -(4 + H2) / 2, 0, -(POCKET + DEPTH) / 2, inside);
-    // a dark back to the pocket slot, so the gap reads as depth
-    box(0.6, HOLE, 0.004, -H2 - 0.3, 0, -POCKET + 0.002, new T.MeshStandardMaterial({ color: lin(0x2a2826), roughness: 1 }));
-
-    // the door: same plaster, a hair smaller than the opening so a shadow line shows around it
-    door = box(HOLE - 0.008, HOLE - 0.008, 0.03, 0, 0, -0.015, plaster.clone());
-    door.material.color = lin(0xf1eee8);
-    door.userData = { z: -0.015, x: 0 };
-
-    // the tunnel behind the wall (seen from inside only)
-    const tunnel = new T.Mesh(new T.BoxGeometry(6, 0.9, 0.7),
-      new T.MeshStandardMaterial({ color: lin(0x77716a), roughness: 0.9, side: T.BackSide }));
-    tunnel.position.set(0, -0.08, -DEPTH - 0.35); tunnel.receiveShadow = true; scene.add(tunnel);
-
-    // the conveyor: rubber belt with ridges, steel rails along both edges
-    const bc = document.createElement('canvas'); bc.width = 256; bc.height = 64;
-    const bx = bc.getContext('2d');
-    bx.fillStyle = '#8f8c86'; bx.fillRect(0, 0, 256, 64);
-    for (let i = 0; i < 256; i += 16) { bx.fillStyle = '#77746e'; bx.fillRect(i, 0, 3, 64); bx.fillStyle = '#a09d97'; bx.fillRect(i + 3, 0, 2, 64); }
-    beltTex = tex(bc, 24, 1, true);
-    const conv = new T.Group(); conv.position.set(0, BELT_Y, BELT_Z); conv.rotation.x = TILT; scene.add(conv);
-    const belt = new T.Mesh(new T.BoxGeometry(6, 0.04, BELT_W),
-      [0, 1, 2, 3, 4, 5].map(i => new T.MeshStandardMaterial(i === 2 ? { map: beltTex, roughness: 0.8 } : { color: lin(0x5b5955), roughness: 0.9 })));
-    belt.position.y = -0.02; belt.receiveShadow = true; conv.add(belt);
-    const steel = new T.MeshStandardMaterial({ color: lin(0x9a9c9e), roughness: 0.35, metalness: 0.85 });
-    [-1, 1].forEach(s => { const r = new T.Mesh(new T.BoxGeometry(6, 0.05, 0.018), steel); r.position.set(0, 0.008, s * (BELT_W / 2 + 0.01)); r.castShadow = r.receiveShadow = true; conv.add(r); });
-
-    // light: a soft daylight on the wall, and a warm strip inside
-    scene.add(new T.HemisphereLight(lin(0xffffff), lin(0xcfc9bf), 0.62));
-    const sun = new T.DirectionalLight(lin(0xfff8ee), 0.72);
-    sun.position.set(-1.4, 2.6, 2.4); sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.radius = 4;
-    Object.assign(sun.shadow.camera, { left: -1.4, right: 1.4, top: 1.2, bottom: -1.2, near: 0.5, far: 7 });
-    scene.add(sun);
-    const strip = new T.SpotLight(lin(0xffe2bd), 1.9, 2.4, 1.2, 0.8, 1.2);
-    strip.position.set(0.1, 0.24, BELT_Z + 0.12); strip.target.position.set(0, BELT_Y, BELT_Z);
-    strip.castShadow = true; strip.shadow.mapSize.set(1024, 1024); strip.shadow.bias = -0.0008;
-    scene.add(strip, strip.target);
-
-    // the shirt: a t-shirt cut out of a cloth, crumpled
-    const sc = document.createElement('canvas'); sc.width = sc.height = 256;
-    const sx = sc.getContext('2d');
-    sx.fillStyle = '#000'; sx.fillRect(0, 0, 256, 256); sx.fillStyle = '#fff';
-    sx.beginPath();
-    [[96, 22], [112, 34], [144, 34], [160, 22], [214, 46], [246, 104], [204, 122], [190, 100], [192, 238], [64, 238], [66, 100], [52, 122], [10, 104], [42, 46]]
-      .forEach(([x, y], i) => i ? sx.lineTo(x, y) : sx.moveTo(x, y));
-    sx.closePath(); sx.fill();
-    sx.fillStyle = '#000'; sx.beginPath(); sx.ellipse(128, 22, 26, 16, 0, 0, Math.PI); sx.fill();   // neck
-    const alpha = new T.CanvasTexture(sc);
-    shirtGeo = new T.PlaneGeometry(0.4, 0.4, 56, 56);
-    const pos = shirtGeo.attributes.position;
-    const h = (x, y) => Math.sin(x * 23.1 + Math.sin(y * 11.7) * 2) * Math.cos(y * 19.3 + x * 4.1);
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i), y = pos.getY(i);
-      let z = 0.012 * h(x, y) + 0.006 * h(x * 2.3 + 1, y * 2.1 - 2) + 0.003 * h(x * 5.1, y * 4.7);
-      z += 0.03 * Math.exp(-Math.pow((y + 0.02 - x * 0.4) / 0.035, 2));          // one big fold across the body
-      z -= 0.035 * Math.max(0, Math.abs(x) - 0.12) / 0.08 * (y > 0.05 ? 1 : 0);  // sleeves droop
-      pos.setZ(i, z);
+    const plaster = grey(0xeeeeee), inside = grey(0x9a9a9a);
+    // ---- the living-room wall, and the tunnel behind it with a belt running away from us
+    doorA = hatchWall(0, 0, plaster, inside);
+    scrA = screenPanel(0.55, 0.02, 1);
+    const tunnel = new T.Mesh(new T.BoxGeometry(0.72, 0.62, BELT_LEN + 0.6), new T.MeshLambertMaterial({ color: lin(0x8a8a8a), side: T.BackSide }));
+    tunnel.position.set(0, 0, -DEPTH - (BELT_LEN + 0.6) / 2); tunnel.receiveShadow = true; scene.add(tunnel);
+    const bc = document.createElement('canvas'); bc.width = 64; bc.height = 256;
+    const bx = bc.getContext('2d'); bx.fillStyle = '#9c9c9c'; bx.fillRect(0, 0, 64, 256);
+    for (let i = 0; i < 256; i += 32) { bx.fillStyle = '#4a4a4a'; bx.fillRect(0, i, 64, 6); }
+    beltTex = new T.CanvasTexture(bc); beltTex.wrapS = beltTex.wrapT = T.RepeatWrapping; beltTex.repeat.set(1, BELT_LEN * 4);
+    const belt = new T.Mesh(new T.BoxGeometry(BELT_W, 0.04, BELT_LEN),
+      [0, 1, 2, 3, 4, 5].map(i => new T.MeshLambertMaterial(i === 2 ? { map: beltTex } : { color: lin(0x555555) })));
+    belt.position.set(0, BELT_Y - 0.02, -DEPTH - BELT_LEN / 2 - 0.02); belt.receiveShadow = true; scene.add(belt);
+    [-1, 1].forEach(s => box(scene, 0.02, 0.05, BELT_LEN, s * (BELT_W / 2 + 0.012), BELT_Y + 0.005, belt.position.z, grey(0xbdbdbd)));
+    for (let k = 0; k < 4; k++) {                    // lamps along the tunnel's ceiling; the far end is dark
+      const z = -0.9 - k * 1.1;
+      const lamp = new T.Mesh(new T.BoxGeometry(0.22, 0.012, 0.05), new T.MeshBasicMaterial({ color: 0xffffff }));
+      lamp.position.set(0, 0.305, z); scene.add(lamp);
+      const pl = new T.PointLight(0xffffff, 0.55, 1.6, 2); pl.position.set(0, 0.25, z); scene.add(pl);
     }
-    shirtGeo.computeVertexNormals();
-    shirtMat = new T.MeshStandardMaterial({
-      color: lin(0x2f3e2c), roughness: 0.97, side: T.DoubleSide, alphaMap: alpha, alphaTest: 0.5,
-      bumpMap: tex(noiseCanvas(512, 512, 128, 90, 0), 1, 1, false), bumpScale: 0.0012   // repeat 1: in r128 every map on a material shares one repeat
+
+    // ---- the other room: a wardrobe, a small door beside it, a bench with clothes waiting in a row
+    doorB = hatchWall(HB.x, HB.y, plaster, inside);
+    scrB = screenPanel(HB.x + 0.62, HB.y + 0.02, 1.45);
+    const back = new T.Mesh(new T.BoxGeometry(0.7, 0.62, 0.5), new T.MeshLambertMaterial({ color: lin(0x6a6a6a), side: T.BackSide }));
+    back.position.set(HB.x, HB.y, -DEPTH - 0.25); scene.add(back);
+    box(scene, 12, 0.02, 6, ROOM.x, -1.21, 2.5, grey(0xf2f2f2));                 // floor
+    box(scene, 12, 0.08, 0.015, ROOM.x, -1.16, 0.008, grey(0xd0d0d0));           // skirting
+    const wood = grey(0xe4e4e4), W0 = HB.x - 0.85;                               // the wardrobe, left of the door
+    box(scene, 0.9, 2.05, 0.56, W0, -1.2 + 1.025, 0.28, wood);
+    box(scene, 0.44, 1.95, 0.02, W0 - 0.225, -1.2 + 1.03, 0.565, grey(0xe2e2e2));
+    box(scene, 0.44, 1.95, 0.02, W0 + 0.225, -1.2 + 1.03, 0.565, grey(0xe2e2e2));
+    [-1, 1].forEach(s => { const hnd = new T.Mesh(new T.CylinderGeometry(0.008, 0.008, 0.22, 8), grey(0x777777)); hnd.position.set(W0 + s * 0.03, -0.1, 0.59); scene.add(hnd); });
+    tray = new T.Group(); tray.position.copy(TRAY); tray.rotation.x = TILT; scene.add(tray);
+    box(tray, 2.0, 0.025, 0.46, 0, -0.0125, 0, wood);
+    box(tray, 2.0, 0.06, 0.02, 0, 0.02, 0.23, wood);                              // the lip that holds them
+    [-0.9, 0.9].forEach(dx => box(scene, 0.03, 0.3, 0.03, TRAY.x + dx, TRAY.y - 0.1, 0.06, wood));
+    const teeA = cutout(TEE, true), swA = cutout(SWEATER, true), pA = cutout(PANTS, false);
+    [[teeA, 0x9c9c9c, 0.36, 1], [pA, 0x707070, 0.42, 2], [swA, 0xb4b4b4, 0.4, 3], [teeA, 0x888888, 0.34, 4]].forEach(([a, c, s, seed], k) => {
+      const m = cloth(a, c, s, seed);
+      m.position.set(-0.2 + k * 0.38, 0.035, 0.02);
+      m.rotation.set(-Math.PI / 2, 0, (k % 2 ? 0.25 : -0.2)); tray.add(m);
     });
+
+    // ---- light: white only, so the one colour in the picture is the shirt
+    scene.add(new T.HemisphereLight(0xffffff, 0xbdbdbd, 0.55));
+    sun = new T.DirectionalLight(0xffffff, 0.75);
+    sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0005;
+    Object.assign(sun.shadow.camera, { left: -2.2, right: 2.2, top: 1.8, bottom: -1.8, near: 0.5, far: 9 });
+    scene.add(sun, sun.target);
+    aimSun(0);
+
+    // ---- the shirt
+    const alpha = cutout(TEE, true);
+    shirtGeo = clothGeo(0.4, 0);
+    shirtMat = new T.MeshLambertMaterial({ color: lin(0x4f8a3e), side: T.DoubleSide, alphaMap: alpha, alphaTest: 0.5 });
     shirtDepth = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking, alphaMap: alpha, alphaTest: 0.5 });
 
+    // ---- the pencil: the scene is drawn twice off-screen (light, then normals and depth) and sketched from both
+    rtColor = new T.WebGLRenderTarget(4, 4);
+    rtNormal = new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType });
+    const paper = new T.CanvasTexture(noiseCanvas(256, 256, 128, 255)); paper.wrapS = paper.wrapT = T.RepeatWrapping;
+    post = new T.ShaderMaterial({
+      uniforms: { tColor: { value: rtColor.texture }, tNormal: { value: rtNormal.texture }, tPaper: { value: paper },
+                  res: { value: new T.Vector2(4, 4) }, dpr: { value: 1 }, boil: { value: 0 }, dark: { value: 0 } },
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: PENCIL, depthTest: false, depthWrite: false
+    });
+    postScene = new T.Scene(); postCam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    postScene.add(new T.Mesh(new T.PlaneGeometry(2, 2), post));
+
     addEventListener('resize', size); size();
+  }
+  function aimSun(room) {
+    const ox = room ? ROOM.x : 0;
+    sun.position.set(ox + (room ? 1.6 : -1.4), 2.8, 2.6); sun.target.position.set(ox, -0.3, 0);
   }
   function size() {
     if (!renderer) return;
     renderer.setSize(innerWidth, innerHeight, false);
+    const w = cv.width, h = cv.height;
+    rtColor.setSize(w, h); rtNormal.setSize(w, h);
+    post.uniforms.res.value.set(w, h); post.uniforms.dpr.value = renderer.getPixelRatio();
     cam.aspect = innerWidth / innerHeight;
-    // keep the same stretch of wall in view on any screen shape
     cam.fov = cam.aspect >= 16 / 9 ? 34 : 2 * Math.atan(Math.tan(17 * Math.PI / 180) * (16 / 9) / cam.aspect) * 180 / Math.PI;
     cam.updateProjectionMatrix();
+  }
+
+  // outlines where normals or depth jump; hatching by how little light falls; a green pencil where there is colour
+  const PENCIL = `
+    uniform sampler2D tColor, tNormal, tPaper; uniform vec2 res; uniform float dpr, boil, dark; varying vec2 vUv;
+    float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(h(i), h(i + vec2(1.0, 0.0)), f.x), mix(h(i + vec2(0.0, 1.0)), h(i + vec2(1.0, 1.0)), f.x), f.y); }
+    float strokes(vec2 px, float ang, float sp, float t, float seed){
+      vec2 d = vec2(cos(ang), sin(ang));
+      float c = dot(px, vec2(-d.y, d.x)), a = dot(px, d);
+      c += (n2(vec2(a * 0.015, seed * 9.1 + boil)) - 0.5) * 2.4;
+      float f = abs(fract(c / sp) - 0.5) * sp;
+      float w = mix(0.45, 1.25, t);
+      float ln = 1.0 - smoothstep(w * 0.5, w * 0.5 + 0.9, f);
+      float brk = smoothstep(0.22, 0.5, n2(vec2(a * 0.04 + floor(c / sp) * 7.3, seed * 3.1 + boil)));
+      return ln * mix(0.35, 1.0, brk);
+    }
+    void main(){
+      vec2 px = gl_FragCoord.xy / dpr, texel = 1.0 / res;
+      vec2 wob = (vec2(n2(px * 0.06 + boil * 13.0), n2(px * 0.06 + 31.0 + boil * 7.0)) - 0.5) * 2.2 * texel * dpr;
+      vec2 uv = vUv + wob;
+      vec3 col = texture2D(tColor, uv).rgb;
+      float lum = pow(max(dot(col, vec3(0.3, 0.59, 0.11)), 0.0), 1.0 / 2.2);
+      float mx = max(col.r, max(col.g, col.b)), mn = min(col.r, min(col.g, col.b));
+      float green = smoothstep(0.25, 0.5, mx > 0.002 ? (mx - mn) / mx : 0.0);
+      float t = clamp((0.93 - lum) / 0.8, 0.0, 1.0);
+      t = mix(t, 1.0, dark);
+      vec4 c0 = texture2D(tNormal, uv); float e = 0.0; vec2 o = texel * dpr * 1.1;
+      for (int i = 0; i < 4; i++) {
+        vec2 off = i == 0 ? vec2(o.x, 0.0) : i == 1 ? vec2(-o.x, 0.0) : i == 2 ? vec2(0.0, o.y) : vec2(0.0, -o.y);
+        vec4 cn = texture2D(tNormal, uv + off);
+        e = max(e, length(cn.xyz - c0.xyz) * 1.3);
+        e = max(e, abs(cn.w - c0.w) / max(0.15, min(cn.w, c0.w)) * 7.0);
+      }
+      float edge = smoothstep(0.3, 0.75, e) * mix(0.55, 1.0, n2(px * 0.04 + boil * 5.0));
+      float ink = strokes(px, 0.785, 6.0, t, 1.0) * smoothstep(0.1, 0.28, t);
+      ink = max(ink, strokes(px, -0.785, 6.0, t, 2.0) * smoothstep(0.38, 0.56, t));
+      ink = max(ink, strokes(px, 0.12, 4.5, t, 3.0) * smoothstep(0.62, 0.8, t));
+      ink = max(ink, smoothstep(0.84, 1.0, t) * 0.88);
+      ink *= mix(0.55, 0.95, t);
+      ink = max(ink, edge * mix(0.85, 0.0, dark));
+      vec3 paper = vec3(0.922, 0.894, 0.839) * (0.95 + 0.05 * texture2D(tPaper, px / 256.0).r);
+      paper = mix(paper, vec3(0.66, 0.76, 0.58), green * 0.55 * (1.0 - dark));
+      vec3 inkC = mix(vec3(0.17, 0.155, 0.14), vec3(0.2, 0.36, 0.17), green * (1.0 - dark));
+      gl_FragColor = vec4(mix(paper, inkC, ink), 1.0);
+    }`;
+
+  // the normal-and-depth pass: one small shader, which also cuts the clothes out of their cloth
+  const nCache = new Map();
+  function normalMat(m) {
+    const key = (m.alphaMap ? m.alphaMap.uuid : '-') + m.side;
+    if (nCache.has(key)) return nCache.get(key);
+    const nm = new T.ShaderMaterial({
+      uniforms: { aMap: { value: m.alphaMap || null }, useA: { value: m.alphaMap ? 1 : 0 } },
+      vertexShader: 'varying vec3 vN; varying float vZ; varying vec2 vUv; void main(){ vUv = uv; vN = normalize(normalMatrix * normal); vec4 mv = modelViewMatrix * vec4(position, 1.0); vZ = -mv.z; gl_Position = projectionMatrix * mv; }',
+      fragmentShader: 'uniform sampler2D aMap; uniform float useA; varying vec3 vN; varying float vZ; varying vec2 vUv; void main(){ if (useA > 0.5 && texture2D(aMap, vUv).g < 0.5) discard; vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n; gl_FragColor = vec4(n * 0.5 + 0.5, vZ); }',
+      side: m.side
+    });
+    nCache.set(key, nm); return nm;
+  }
+  const swapped = [];
+  function draw() {
+    renderer.shadowMap.needsUpdate = true;
+    renderer.setRenderTarget(rtColor); renderer.setClearColor(0xffffff, 1); renderer.clear(); renderer.render(scene, cam);
+    scene.traverse(o => { if (o.isMesh && o.material) { swapped.push(o, o.material); o.material = Array.isArray(o.material) ? o.material.map(normalMat) : normalMat(o.material); } });
+    renderer.setRenderTarget(rtNormal); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(scene, cam);
+    for (let k = 0; k < swapped.length; k += 2) swapped[k].material = swapped[k + 1];
+    swapped.length = 0;
+    renderer.setRenderTarget(null); renderer.render(postScene, postCam);
+    placeScreens();
+  }
+  // keep each screen's words on top of its panel
+  const pv = new T.Vector3();
+  function placeScreens() {
+    [scrA, scrB].forEach(s => {
+      const p = s.m.position;
+      let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, behind = false;
+      [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([a, b]) => {
+        pv.set(p.x + a * s.w / 2, p.y + b * s.h / 2, p.z + 0.009).project(cam);
+        if (pv.z > 1 || pv.z < -1) behind = true;
+        const X = (pv.x + 1) / 2 * innerWidth, Y = (1 - pv.y) / 2 * innerHeight;
+        x0 = Math.min(x0, X); x1 = Math.max(x1, X); y0 = Math.min(y0, Y); y1 = Math.max(y1, Y);
+      });
+      const visible = shown && !behind && cam.position.z > p.z + 0.2 && x1 > 0 && x0 < innerWidth && Math.abs(cam.position.x - p.x) < 4;
+      s.el.style.display = visible ? 'flex' : 'none';
+      if (!visible) return;
+      s.el.style.left = x0 + 'px'; s.el.style.top = y0 + 'px';
+      s.el.style.width = (x1 - x0) + 'px'; s.el.style.height = (y1 - y0) + 'px';
+      s.el.style.fontSize = Math.min((y1 - y0) * 0.36, (x1 - x0) * 0.13) + 'px';
+      s.el.style.filter = 'opacity(' + (1 - post.uniforms.dark.value) + ')';
+    });
   }
 
   // ---------------------------------------------------------------- sound (made here, nothing loaded)
@@ -167,7 +305,7 @@
       const s = ac.createBufferSource(); s.buffer = buf; s.loop = true;
       const fl = ac.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q;
       const gn = ac.createGain(); gn.gain.value = g;
-      s.connect(fl); fl.connect(gn); gn.connect(convBus); s.start(); return gn;
+      s.connect(fl); fl.connect(gn); gn.connect(convBus); s.start();
     };
     loop(noiseBuf(true), 'lowpass', 170, 0.7, 0.55);       // rumble
     loop(noiseBuf(false), 'bandpass', 2600, 0.6, 0.025);   // belt hiss
@@ -176,13 +314,15 @@
     const mg = ac.createGain(); mg.gain.value = 0.09;
     motor.connect(mf); mf.connect(mg); mg.connect(convBus); motor.start();
   }
-  function burst(t, dur, type, f, q, g, decay) {
+  function burst(t, dur, type, f, q, g, decay, dest) {
+    if (!ac) return;
     const s = ac.createBufferSource(); s.buffer = burst.buf || (burst.buf = noiseBuf(false));
     const fl = ac.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q;
     const gn = ac.createGain(); gn.gain.setValueAtTime(g, t); gn.gain.exponentialRampToValueAtTime(0.0001, t + decay);
-    s.connect(fl); fl.connect(gn); return { s, gn, start(dest) { gn.connect(dest); s.start(t, Math.random(), dur); } };
+    s.connect(fl); fl.connect(gn); gn.connect(dest || master); s.start(t, Math.random(), dur);
   }
   function thump(t, f, g, decay, dest) {
+    if (!ac) return;
     const o = ac.createOscillator(); o.frequency.setValueAtTime(f * 1.6, t); o.frequency.exponentialRampToValueAtTime(f, t + 0.05);
     const gn = ac.createGain(); gn.gain.setValueAtTime(g, t); gn.gain.exponentialRampToValueAtTime(0.0001, t + decay);
     o.connect(gn); gn.connect(dest || master); o.start(t); o.stop(t + decay + 0.05);
@@ -197,7 +337,7 @@
   function scheduleClicks() {   // the rollers knocking, a little unevenly
     if (!ac) return;
     while (nextClick < ac.currentTime + 0.25) {
-      burst(nextClick, 0.03, 'bandpass', 1500 + Math.random() * 500, 2.5, 0.16 * (0.8 + Math.random() * 0.4), 0.05).start(convBus);
+      burst(nextClick, 0.03, 'bandpass', 1500 + Math.random() * 500, 2.5, 0.16 * (0.8 + Math.random() * 0.4), 0.05, convBus);
       if (Math.random() < 0.3) thump(nextClick + 0.01, 70, 0.05, 0.08, convBus);
       nextClick += 0.21 + Math.random() * 0.05;
     }
@@ -206,121 +346,140 @@
     if (!ac) return;
     const t = ac.currentTime;
     convBus.gain.cancelScheduledValues(t); convBus.gain.setTargetAtTime(0, t, fade / 3);
-    motor.frequency.linearRampToValueAtTime(18, t + fade);
+    motor.frequency.cancelScheduledValues(t); motor.frequency.setValueAtTime(motor.frequency.value, t); motor.frequency.linearRampToValueAtTime(18, t + fade);
     setTimeout(() => { clearInterval(clickT); clickT = null; }, fade * 1000);
-    belt.on = false; belt.stopAt = performance.now(); belt.fade = fade;
   }
-  function muffle(open, dur) {     // the conveyor heard through an open door, or through the wall
+  function muffle(open, dur) {     // heard through an open door, or through the wall
     if (!ac) return;
     const t = ac.currentTime;
     wallLP.frequency.cancelScheduledValues(t); wallLP.frequency.setValueAtTime(wallLP.frequency.value, t);
     wallLP.frequency.exponentialRampToValueAtTime(open ? 9000 : 320, t + dur);
   }
-  function servo(dur) {            // the door's motor
+  function servo(dur) {            // a door's motor
     if (!ac) return;
     const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain(), f = ac.createBiquadFilter();
     o.type = 'triangle'; o.frequency.setValueAtTime(170, t); o.frequency.linearRampToValueAtTime(240, t + dur * 0.5); o.frequency.linearRampToValueAtTime(190, t + dur);
     f.type = 'lowpass'; f.frequency.value = 900;
     g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.07, t + 0.08); g.gain.setValueAtTime(0.07, t + dur - 0.1); g.gain.linearRampToValueAtTime(0.0001, t + dur);
     o.connect(f); f.connect(g); g.connect(master); o.start(t); o.stop(t + dur + 0.05);
-    burst(t, dur, 'bandpass', 700, 1.2, 0.05, dur).start(master);
+    burst(t, dur, 'bandpass', 700, 1.2, 0.05, dur);
   }
+  function blip() {                // a screen changing its words
+    if (!ac) return;
+    const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain();
+    o.frequency.value = 1320; g.gain.setValueAtTime(0.05, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+    o.connect(g); g.connect(master); o.start(t); o.stop(t + 0.15);
+  }
+  const plop = () => burst(ac ? ac.currentTime : 0, 0.2, 'lowpass', 650, 0.7, 0.3, 0.2);
 
-  // ---------------------------------------------------------------- the moment
-  const belt = { on: false, v: 0, stopAt: 0, fade: 1 };
-  let vt = null;                 // test clock (only set by _sim)
+  // ---------------------------------------------------------------- the sequence
+  const belt = { on: false, v: 0 };
+  let vt = null;                                   // test clock (only set by _sim)
   const now_ = () => vt != null ? vt : performance.now();
-  let state = 'idle';            // idle -> opening -> open -> closing -> closed (-> opening again)
-  let tl = null;                 // timeline of the current insertion
-  const shirts = [];
-
-  function ease(x) { x = Math.max(0, Math.min(1, x)); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; }
-  function insert() {
-    if (!shown || (state !== 'idle' && state !== 'closed')) return;
-    audio();
-    state = 'opening'; tl = { t0: now_(), landed: false };
-    const t = ac ? ac.currentTime : 0;
-    if (ac) { thump(t, 140, 0.18, 0.09); servo(1.25); muffle(true, 0.9); }
-    belt.on = true; conveyorOn();
-    // the shirt comes in from our side
+  let state = 'idle';                              // idle -> running -> done
+  let t0 = 0, fired = {}, shirtA = null, shirtB = null;
+  const ease = x => { x = Math.max(0, Math.min(1, x)); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+  // each beat, in ms after the camera is covered
+  const AT = { fly: 750, landed: 2050, ask: 2600, answer: 4300, send: 5800, dolly: 7000, follow: 9400,
+               dark: 12200, black: 13700, room: 15700, lit: 17200, doorB: 17800, out: 19300, rests: 20500, done: 21300, closeB: 23000 };
+  const SINK = 350, SLIDE = 1100;
+  const camA = { p: new T.Vector3(0, 0.42, 1.95), l: new T.Vector3(0, -0.03, 0) };
+  const camB = { p: new T.Vector3(HB.x + 0.25, 0.08, 3.45), l: new T.Vector3(HB.x + 0.25, -0.3, 0) };
+  const camLook = new T.Vector3();
+  function newShirt() {
     const m = new T.Mesh(shirtGeo, shirtMat); m.customDepthMaterial = shirtDepth;
-    m.castShadow = true; m.receiveShadow = true; m.visible = false;
-    m.userData = { phase: 'wait', spin: (Math.random() - 0.5) * 0.6, x: 0 };
-    scene.add(m); shirts.push(m);
+    m.castShadow = m.receiveShadow = true; m.visible = false; scene.add(m); return m;
   }
-  function closeDoor() {
-    state = 'closing'; tl.closeAt = now_();
-    if (ac) { servo(1.15); muffle(false, 1.3); }
-  }
-  function stopSound() { conveyorOff(2.5); }
 
-  // the door: first it sinks back a centimetre, then slides left into the wall
-  const OPEN_SINK = 350, OPEN_SLIDE = 1100, FLY = 1300;
-  function step(now) {
-    if (!tl) return;
-    const e = now - tl.t0;
-    if (state === 'opening' || state === 'open') {
-      const sink = ease(e / OPEN_SINK), slide = ease((e - OPEN_SINK) / OPEN_SLIDE);
-      door.position.z = -0.015 - 0.025 * sink;
-      door.position.x = -HOLE * 1.02 * slide;
-      if (state === 'opening' && e > OPEN_SINK + OPEN_SLIDE) state = 'open';
-    }
-    if (state === 'closing') {
-      const c = now - tl.closeAt, slide = ease(c / OPEN_SLIDE), rise = ease((c - OPEN_SLIDE) / OPEN_SINK);
-      door.position.x = -HOLE * 1.02 * (1 - slide);
-      door.position.z = -0.04 + 0.025 * rise;
-      if (c > OPEN_SLIDE && !tl.thunked) { tl.thunked = true; if (ac) { thump(ac.currentTime, 95, 0.35, 0.16); burst(ac.currentTime, 0.1, 'lowpass', 500, 0.7, 0.12, 0.12).start(master); } }
-      if (c > OPEN_SLIDE + OPEN_SINK) { state = 'closed'; door.position.set(0, 0, -0.015); }
-    }
+  function insert() {
+    if (!shown || state !== 'idle') return;
+    audio(); state = 'running'; t0 = now_(); fired = {};
+    say(scrA, 'מזהה…'); blip();
+    if (ac) { thump(ac.currentTime, 140, 0.18, 0.09); servo(1.25); muffle(true, 0.9); }
+    belt.on = true; conveyorOn();
+    shirtA = newShirt();
   }
-  const P0 = new T.Vector3(0.16, -0.62, 1.45), P1 = new T.Vector3(0.05, 0.2, 0.45), P2 = new T.Vector3(0, 0.02, -0.16), P3 = new T.Vector3(0, BELT_Y + 0.036, BELT_Z + 0.009);
-  function bez(a, b, c, d, t, out) {
-    const u = 1 - t;
-    return out.set(0, 0, 0).addScaledVector(a, u * u * u).addScaledVector(b, 3 * u * u * t).addScaledVector(c, 3 * u * t * t).addScaledVector(d, t * t * t);
-  }
-  function moveShirts(now, dt) {
-    for (let i = shirts.length - 1; i >= 0; i--) {
-      const m = shirts[i], u = m.userData;
-      if (u.phase === 'wait' && tl && now - tl.t0 > OPEN_SINK + OPEN_SLIDE * 0.55) { u.phase = 'fly'; u.t0 = now; m.visible = true; }
-      if (u.phase === 'fly') {
-        const f = Math.min(1, (now - u.t0) / FLY), k = 1 - Math.pow(1 - f, 1.6);
-        bez(P0, P1, P2, P3, k, m.position);
-        // held up to us at first, then it tips over and lies down on the belt
-        m.rotation.set((-Math.PI / 2 + TILT) * ease(f * 1.1) + 0.25 * (1 - f), u.spin * f, 0.35 * (1 - f) + Math.sin(f * 5) * 0.08 * (1 - f));
-        m.scale.set(1, 1, 1);
-        if (f >= 1) { u.phase = 'land'; u.t0 = now; if (ac) burst(ac.currentTime, 0.2, 'lowpass', 650, 0.7, 0.3, 0.2).start(master); }
-      } else if (u.phase === 'land' || u.phase === 'ride') {
-        if (u.phase === 'land') {            // it flops a little as it settles
-          const s = Math.min(1, (now - u.t0) / 260);
-          m.scale.set(1 + 0.05 * Math.sin(s * Math.PI), 1 + 0.05 * Math.sin(s * Math.PI), 1 - 0.4 * Math.sin(s * Math.PI));
-          if (s >= 1) { u.phase = 'ride'; m.scale.set(1, 1, 1); }
-        }
-        m.position.x -= belt.v * dt;
-        if (state === 'open' && m.position.x < -H2 - 0.3 && tl && !tl.closeAt) closeDoor();
-        if (m.position.x < -3) { scene.remove(m); shirts.splice(i, 1); }
+  function once(k, e) { if (e >= AT[k] && !fired[k]) { fired[k] = true; return true; } return false; }
+  const P0 = new T.Vector3(0.16, -0.6, 1.5), P1 = new T.Vector3(0.05, 0.22, 0.5), P2 = new T.Vector3(0, 0.02, -0.16), P3 = new T.Vector3(0, BELT_Y + 0.05, -0.42);
+  const bez = (a, b, c, d, t, out) => { const u = 1 - t; return out.set(0, 0, 0).addScaledVector(a, u * u * u).addScaledVector(b, 3 * u * u * t).addScaledVector(c, 3 * u * t * t).addScaledVector(d, t * t * t); };
+  const tmpP = new T.Vector3(), tmpL = new T.Vector3(), AHEAD = new T.Vector3(0, 0, -0.35);
+
+  function run(e, dt) {
+    if (e < 0) { cam.position.copy(camA.p); cam.lookAt(camA.l); return; }
+    // the living-room door: sinks a centimetre, then slides into the wall
+    doorA.position.z = -0.018 - 0.022 * ease(e / SINK);
+    doorA.position.x = -HOLE * 1.02 * ease((e - SINK) / SLIDE);
+    if (once('fly', e)) { shirtA.visible = true; say(scrA, 'חולצה ירוקה'); }
+    if (shirtA && shirtA.visible) {
+      if (e < AT.landed) {             // held up to us, then it tips over through the door onto the belt
+        const f = Math.min(1, (e - AT.fly) / (AT.landed - AT.fly)), k = 1 - Math.pow(1 - f, 1.6);
+        bez(P0, P1, P2, P3, k, shirtA.position);
+        shirtA.rotation.set(-Math.PI / 2 * ease(f * 1.1) + 0.25 * (1 - f), 0.15 * f, 0.35 * (1 - f) + Math.sin(f * 5) * 0.08 * (1 - f));
+      } else {
+        const s = Math.min(1, (e - AT.landed) / 260);
+        shirtA.scale.set(1 + 0.05 * Math.sin(s * Math.PI), 1 + 0.05 * Math.sin(s * Math.PI), 1 - 0.4 * Math.sin(s * Math.PI));
+        shirtA.position.z -= belt.v * dt;
       }
     }
+    if (once('landed', e)) plop();
+    if (once('ask', e)) { say(scrA, 'נקייה או מלוכלכת?'); blip(); }
+    if (once('answer', e)) { say(scrA, 'בערך.'); blip(); }
+    if (once('send', e)) { say(scrA, 'נשלח לארון'); blip(); }
+    // the camera: still; then in through the door after the shirt; then along the belt
+    if (e < AT.dolly) { cam.position.copy(camA.p); camLook.copy(camA.l); }
+    else if (e < AT.follow) {
+      const f = ease((e - AT.dolly) / (AT.follow - AT.dolly));
+      tmpP.set(0, 0.03, 0.3); cam.position.lerpVectors(camA.p, tmpP, f);
+      camLook.lerpVectors(camA.l, shirtA.position, f);
+    } else if (e < AT.room) {
+      tmpP.set(0, BELT_Y + 0.2, shirtA.position.z + 0.6);
+      cam.position.lerp(tmpP, Math.min(1, dt * 1.6));
+      tmpL.copy(shirtA.position).add(AHEAD);
+      camLook.lerp(tmpL, Math.min(1, dt * 3));
+    }
+    // into the dark, and out in the other room
+    const D = post.uniforms.dark;
+    if (e >= AT.dark && e < AT.room) D.value = ease((e - AT.dark) / (AT.black - AT.dark));
+    if (once('room', e)) { aimSun(1); muffle(false, 0.5); scene.remove(shirtA); shirtB = newShirt(); }
+    if (e >= AT.room) { cam.position.copy(camB.p); camLook.copy(camB.l); D.value = 1 - ease((e - AT.room) / (AT.lit - AT.room)); }
+    // its small door opens; the shirt comes out as it went in, and joins the row
+    if (e >= AT.doorB) {
+      const c = e - AT.doorB, cl = e - AT.closeB;
+      doorB.position.z = -0.018 - 0.022 * ease(c / SINK) * (cl < SLIDE ? 1 : 1 - ease((cl - SLIDE) / SINK));
+      doorB.position.x = -HOLE * 1.02 * ease((c - SINK) / SLIDE) * (cl < 0 ? 1 : 1 - ease(cl / SLIDE));
+    }
+    if (once('doorB', e)) servo(1.25);
+    if (once('out', e)) shirtB.visible = true;
+    if (shirtB && shirtB.visible) {
+      const f = Math.min(1, (e - AT.out) / (AT.rests - AT.out)), k = ease(f);
+      tmpP.set(HB.x, HB.y - 0.08, -0.25); tmpL.set(-0.6, 0.04, 0.02); tray.localToWorld(tmpL);
+      shirtB.position.lerpVectors(tmpP, tmpL, k);
+      shirtB.position.y += Math.sin(Math.min(1, f * 1.4) * Math.PI) * 0.05 * (1 - f);
+      shirtB.rotation.set((-Math.PI / 2 + TILT) * Math.min(1, 0.3 + k), 0, -0.15 * k);
+      if (f >= 1) shirtB.scale.set(1, 1, 1 - 0.35 * Math.sin(Math.min(1, (e - AT.rests) / 260) * Math.PI));
+    }
+    if (once('rests', e)) plop();
+    if (once('done', e)) { say(scrB, 'לטיפולך'); blip(); }
+    if (once('closeB', e)) { servo(1.25); state = 'done'; }
+    if (e >= AT.closeB + SLIDE && !fired.thunk) { fired.thunk = true; if (ac) thump(ac.currentTime, 95, 0.35, 0.16); }
+    cam.lookAt(camLook);
   }
 
   // ---------------------------------------------------------------- the camera: is something held over it?
-  let video = null, stream = null, probe = null, px = null, base = null, coveredSince = 0, needUncover = false, uncoveredSince = 0;
+  let video = null, stream = null, probe = null, px = null, base = null, coveredSince = 0;
   let debugOn = false, dbg = null, lastL = 0, lastS = 0;
   async function armCamera() {
     if (stream || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 320 }, height: { ideal: 240 } }, audio: false });
-      if (!shown) { stopCamera(); return; }
+      if (!shown || state !== 'idle') { stopCamera(); return; }
       video = document.createElement('video'); video.muted = true; video.playsInline = true; video.srcObject = stream;
       await video.play();
       probe = document.createElement('canvas'); probe.width = 32; probe.height = 24;
-      px = probe.getContext('2d', { willReadFrequently: true });
-      base = null;
+      px = probe.getContext('2d', { willReadFrequently: true }); base = null; coveredSince = 0;
     } catch (e) { stream = null; note('המצלמה לא זמינה: O מכניס ידנית'); }
   }
-  function stopCamera() {
-    if (stream) stream.getTracks().forEach(t => t.stop());
-    stream = null; video = null;
-  }
+  function stopCamera() { if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; video = null; px = null; }
   function watch(now) {
     if (!video || !px || video.readyState < 2) return;
     px.drawImage(video, 0, 0, 32, 24);
@@ -330,13 +489,10 @@
     const n = d.length / 4, L = sum / n, S = Math.sqrt(Math.max(0, sq / n - L * L));
     lastL = L; lastS = S;
     if (base == null) base = L;
-    // covered: much darker than the room, or a flat colour with no detail in it
-    const covered = L < base * 0.45 || (S < 9 && L < base * 0.8);
-    if (!covered) { base = base * 0.97 + L * 0.03; coveredSince = 0; if (!uncoveredSince) uncoveredSince = now; }
-    else { uncoveredSince = 0; if (!coveredSince) coveredSince = now; }
-    if (needUncover && uncoveredSince && now - uncoveredSince > 600) needUncover = false;
-    if (!needUncover && coveredSince && now - coveredSince > 250 && (state === 'idle' || state === 'closed')) { needUncover = true; insert(); }
+    const covered = L < base * 0.45 || (S < 9 && L < base * 0.8);   // much darker than the room, or a flat colour
+    if (!covered) { base = base * 0.97 + L * 0.03; coveredSince = 0; } else if (!coveredSince) coveredSince = now;
     if (debugOn) drawDebug(covered);
+    if (coveredSince && now - coveredSince > 250 && state === 'idle') { insert(); stopCamera(); }   // one shirt per showing
   }
   function drawDebug(covered) {
     if (!dbg) {
@@ -355,24 +511,32 @@
 
   // ---------------------------------------------------------------- loop
   let shown = false, raf = 0, last = 0;
+  function tick(now, dt) {
+    belt.v += ((belt.on ? BELT_SPEED : 0) - belt.v) * Math.min(1, dt * 1.5);
+    beltTex.offset.y -= belt.v * dt * 4;
+    post.uniforms.boil.value = Math.floor(now / 125) % 64;   // the lines redraw themselves 8 times a second
+    run(state === 'idle' ? -1 : now - t0, dt);
+    watch(now);
+  }
   function frame() {
-    const now = now_();
-    const dt = Math.min(0.05, (now - (last || now)) / 1000); last = now;
-    tick(now, dt);
-    renderer.render(scene, cam);
+    const now = now_(), dt = Math.min(0.05, (now - (last || now)) / 1000); last = now;
+    tick(now, dt); draw();
     raf = requestAnimationFrame(frame);
   }
-  function tick(now, dt) {
-    // the belt speeds up and slows down with its motor
-    const target = belt.on ? BELT_SPEED : 0;
-    belt.v += (target - belt.v) * Math.min(1, dt * (belt.on ? 1.6 : 1.2));
-    beltTex.offset.x += belt.v * dt * (24 / 6);
-    step(now); moveShirts(now, dt); watch(now);
+  function reset() {
+    state = 'idle'; fired = {}; belt.on = false; belt.v = 0;
+    doorA.position.set(0, 0, -0.018); doorB.position.set(0, 0, -0.018);
+    [shirtA, shirtB].forEach(m => m && scene.remove(m)); shirtA = shirtB = null;
+    post.uniforms.dark.value = 0; aimSun(0);
+    cam.position.copy(camA.p); camLook.copy(camA.l); cam.lookAt(camLook);
+    clearTimeout(scrA.t); clearTimeout(scrB.t);
+    scrA.el.textContent = 'מוכן'; scrA.el.style.opacity = 1;
+    scrB.el.textContent = ''; scrB.el.style.opacity = 0;
   }
   function show() {
     if (shown) return;
     if (!built) build();
-    shown = true; state = 'idle';
+    shown = true; reset();
     audio();
     requestAnimationFrame(() => { cv.style.opacity = 1; });
     last = 0; raf = requestAnimationFrame(frame);
@@ -382,20 +546,19 @@
     shown = false; cancelAnimationFrame(raf); cv.style.opacity = 0;
     stopCamera();
     if (ac) { conveyorOff(0.6); muffle(false, 0.1); }
-    belt.on = false; belt.v = 0; tl = null; state = 'idle';
-    if (door) door.position.set(0, 0, -0.015);
-    shirts.splice(0).forEach(m => scene.remove(m));
+    if (built) { reset(); scrA.el.style.display = scrB.el.style.display = 'none'; }
     if (dbg) { dbg.remove(); dbg = null; debugOn = false; }
   }
 
   addEventListener('keydown', e => {
     if (!shown) return;
-    if (e.code === 'KeyO') insert();
-    else if (e.code === 'KeyS') stopSound();
+    if (e.code === 'KeyO') { insert(); stopCamera(); }
+    else if (e.code === 'KeyS') conveyorOff(2.5);
     else if (e.code === 'KeyD') { debugOn = !debugOn; if (!debugOn && dbg) { dbg.remove(); dbg = null; } }
   });
 
-  window.Wall = { show, hide, insert, stopSound, get shown() { return shown; }, get state() { return state; },
-    _sim(ms) { cancelAnimationFrame(raf); if (vt == null) vt = performance.now(); for (let k = 0; k < ms; k += 16) { vt += 16; tick(vt, 0.016); } renderer.render(scene, cam); },
-    _peek() { return shirts.map(m => [m.userData.phase, m.visible, m.position.x.toFixed(2), m.position.y.toFixed(2), m.position.z.toFixed(2)]); } };
+  window.Wall = { show, hide, insert, get shown() { return shown; }, get state() { return state; },
+    // for testing: run the clock forward without drawing every frame, then draw once
+    _sim(ms) { cancelAnimationFrame(raf); if (vt == null) vt = performance.now(); for (let k = 0; k < ms; k += 16) { vt += 16; tick(vt, 0.016); } draw(); },
+    _peek() { return { state, cam: cam.position.toArray().map(v => +v.toFixed(2)), a: shirtA && shirtA.position.toArray().map(v => +v.toFixed(2)), dark: +post.uniforms.dark.value.toFixed(2) }; } };
 })();
