@@ -163,6 +163,7 @@
     const dots = el('div', 'dots');
     for (let d = 0; d < STEPS; d++) { const x = el('i'); if (d < o.step - 1) x.className = 'on'; dots.append(x); }
     const pic = el('div', 'pic');
+    if (o.aspect) pic.style.aspectRatio = o.aspect;
     pic.append(o.picture);
     const stamp = el('div', 'stamp', 'נרשם');
     pic.append(stamp);
@@ -223,16 +224,16 @@
     const rest = shuffle(seen.filter(it => !picked.includes(it))).slice(0, 6 - picked.length);
     const opts = shuffle(picked.concat(rest));
     const mosaic = el('div', 'mosaic');
-    const cols = opts.length === 1 ? 1 : 2, rows = Math.ceil(opts.length / cols);
+    // square cells, so every picture shows whole: six sit three across, two down
+    const n = opts.length, cols = n >= 5 ? 3 : n === 4 ? 2 : n, rows = Math.ceil(n / cols);
     mosaic.style.gridTemplateColumns = 'repeat(' + cols + ', 1fr)';
     mosaic.style.gridTemplateRows = 'repeat(' + rows + ', 1fr)';
     opts.forEach((it, k) => {
       const im = el('img'); im.src = 'img/' + it.key + '.jpg'; im.alt = it.name;
-      if (opts.length % 2 === 1 && opts.length > 1 && k === opts.length - 1) im.style.gridColumn = 'span 2';
       mosaic.append(im);
     });
     sheetCard({
-      step: TWIST_AFTER + 1, picture: mosaic, title: 'ל-' + picked.length + ' מתוך אלה לא שמת לב.', question: 'מי שם לב אליך?',
+      step: TWIST_AFTER + 1, picture: mosaic, aspect: cols + ' / ' + rows, title: 'ל-' + picked.length + ' מתוך אלה לא שמת לב.', question: 'מי שם לב אליך?',
       onBack: () => { if (busy) return; i = TWIST_AFTER - 1; card(); },
       options: opts.map(it => ({ label: it.name, picked: false, pick: () => {} })),
       next: () => { i = TWIST_AFTER; card(); }
