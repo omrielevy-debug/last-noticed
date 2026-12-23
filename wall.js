@@ -377,9 +377,26 @@
     renderer.setRenderTarget(null); renderer.render(postScene, postCam);
     placeScreens();
   }
+  // in the other room, as the shirt comes out: "לטיפולך" written on the wall above the little screen, big enough to read
+  const note2 = document.createElement('div');
+  note2.style.cssText = 'position:fixed;z-index:6;display:none;direction:rtl;white-space:nowrap;pointer-events:none;transform:translate(0,-100%);' +
+    'font-family:"IBM Plex Sans Hebrew",Arial,sans-serif;font-weight:700;font-size:clamp(22px,3.4vw,60px);color:#2a2520;opacity:.88';
+  document.body.appendChild(note2);
+  let noteT = null;
+  function writeNote(text) {
+    clearInterval(noteT); let k = 0; note2.textContent = '';
+    noteT = setInterval(() => { k++; note2.textContent = text.slice(0, k); if (k >= text.length) clearInterval(noteT); }, 150);
+  }
   // keep each screen's words on top of its panel
   const pv = new T.Vector3();
   function placeScreens() {
+    if (note2.textContent) {
+      const p = scrB.m.position;
+      pv.set(p.x - 0.035, p.y + 0.07, p.z).project(cam);   // its first letter over the little screen, the rest on the empty wall
+      const show = shown && Math.abs(cam.position.x - p.x) < 4;
+      note2.style.display = show ? 'block' : 'none';
+      note2.style.left = ((pv.x + 1) / 2 * innerWidth) + 'px'; note2.style.top = ((1 - pv.y) / 2 * innerHeight) + 'px';
+    }
     [scrA, scrB].forEach(s => {
       const p = s.m.position;
       let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, behind = false;
@@ -572,7 +589,7 @@
       doorB.position.x = -HOLE * 1.02 * ease((c - SINK) / SLIDE) * (cl < 0 ? 1 : 1 - ease(cl / SLIDE));
     }
     if (once('doorB', e)) servo(1.25);
-    if (once('out', e)) shirtB.visible = true;
+    if (once('out', e)) { shirtB.visible = true; writeNote('לטיפולך'); }
     if (shirtB && shirtB.visible) {
       const f = Math.min(1, (e - AT.out) / (AT.rests - AT.out)), k = ease(f);
       tmpP.set(HB.x, HB.y - 0.08, -0.25); tmpL.set(-0.6, 0.04, 0.02); tray.localToWorld(tmpL);
@@ -669,6 +686,7 @@
     clearTimeout(scrA.t); clearTimeout(scrB.t);
     scrA.el.textContent = ''; scrA.el.style.opacity = 0;
     scrB.el.textContent = ''; scrB.el.style.opacity = 0;
+    clearInterval(noteT); note2.textContent = ''; note2.style.display = 'none';
   }
   function show() {
     if (shown) return;
@@ -683,7 +701,7 @@
     shown = false; cancelAnimationFrame(raf); cv.style.opacity = 0;
     stopCamera();
     if (ac) { conveyorOff(0.6); muffle(false, 0.1); }
-    if (built) { reset(); scrA.el.style.display = scrB.el.style.display = 'none'; }
+    if (built) { reset(); scrA.el.style.display = scrB.el.style.display = note2.style.display = 'none'; }
     if (dbg) { dbg.remove(); dbg = null; debugOn = false; }
   }
 
